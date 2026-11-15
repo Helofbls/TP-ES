@@ -1,57 +1,121 @@
 Guia de Configuração do Projeto
-Bem-vindos ao repositório do nosso projeto! Este documento explica como preparar o ambiente de trabalho local e instalar todas as dependências para o Backend (Django) e Frontend (React).
+
+Bem-vindos ao repositório do nosso projeto! Este documento explica passo a passo como preparar o ambiente de trabalho local pela primeira vez.
 
 ⚠️ REGRA DE OURO DO GIT: Nunca trabalhes diretamente na branch master (ou main). Cria sempre uma branch nova para as tuas alterações!
 
-1. Como começar a trabalhar (Git)
-Antes de escreveres qualquer linha de código, tens de criar a tua própria "ramificação" (branch) a partir da versão mais recente. Abre o terminal na raiz do projeto e segue estes passos:
+Passo 1: Obter o Código e Preparar o Git
 
-# 1. Garante que tens a versão mais atualizada do código
+Antes de fazeres qualquer coisa, garante que tens a versão mais recente do código e cria a tua área de trabalho isolada (branch).
+Abre o terminal na raiz do projeto:
+
+# 1. Atualiza o teu código com a versão principal
 git pull origin master
 
-# 2. Cria uma branch nova para a funcionalidade que vais fazer
+# 2. Cria e muda para uma branch nova para a tua tarefa
 git checkout -b nome-da-tua-branch
-# Exemplo: git checkout -b frontend-login ou git checkout -b joao-backend
-Dica: Para saberes em que branch estás a trabalhar a qualquer momento, escreve git branch no terminal.
+# Exemplo: git checkout -b frontend-formularios
 
-2. Configurar o Backend (Django / Python)
-O nosso backend usa Python. Para que o projeto funcione na tua máquina sem dar erros de incompatibilidade, tens de usar o ambiente virtual.
 
-Abre um terminal e executa:
+Passo 2: Configurar Variáveis de Ambiente (.env)
 
-# 1. Entrar na pasta do backend
+O nosso projeto precisa de saber as credenciais para se ligar à base de dados. Nós não guardamos passwords no Git por segurança.
+
+Na pasta principal do projeto (raiz), vais encontrar um ficheiro chamado .env.example.
+
+Faz uma cópia desse ficheiro nessa mesma pasta.
+
+Muda o nome dessa cópia para .env (exatamente assim, com o ponto no início).
+
+O Docker e o Django vão ler as configurações diretamente daqui.
+
+Passo 3: Ligar a Base de Dados (Docker)
+
+Com o ficheiro .env criado, já podemos arrancar com a base de dados PostgreSQL.
+Pré-requisito: O Docker Desktop tem de estar aberto no teu computador.
+
+Abre o terminal na raiz do projeto e corre:
+
+docker-compose up -d
+
+
+(O -d faz a base de dados correr de forma invisível em pano de fundo).
+
+Passo 4: Preparar o Backend (Django / Python)
+
+Agora que a base de dados está a correr, vamos preparar o motor do projeto.
+Abre um terminal:
+
+# 1. Entra na pasta do backend
 cd backend
 
-# 2. Criar o teu ambiente virtual isolado (só precisas de fazer isto na 1ª vez)
+# 2. Cria o teu ambiente virtual (só precisas de fazer isto na 1ª vez)
 python -m venv venv
 
-# 3. Ativar o ambiente virtual
-# Se usas Windows:
+# 3. Ativa o ambiente virtual
+# No Windows:
 venv\Scripts\activate
-# Se usas Mac ou Linux:
+# No Mac ou Linux:
 source venv/bin/activate
 
-# 4. Instalar as dependências exatas do projeto
+# 4. Instala os pacotes necessários
 pip install -r requirements.txt
-Para ligar o servidor do Backend (lembra-te de ativar sempre o venv antes), executa:
 
+# 5. Cria as tabelas na base de dados (Migrações)
+python manage.py migrate
+
+# 6. Liga o servidor do Backend
 python manage.py runserver
-3. Configurar o Frontend (React / Node)
-O nosso frontend usa React. Pré-requisito: Tens de ter o Node.js instalado no teu computador.
 
-Abre outro terminal (para não fechares o do backend) na raiz do projeto e executa:
 
-# 1. Entrar na pasta do frontend
+Passo 5: Preparar o Frontend (React / Node)
+
+Com o backend a correr, vamos ligar a interface visual.
+Pré-requisito: Ter o Node.js instalado.
+Abre outro terminal (para não fechares o do backend) na raiz do projeto:
+
+# 1. Entra na pasta do frontend
 cd frontend
 
-# 2. Instalar todas as dependências do React (vai recriar a pasta node_modules)
+# 2. Instala as dependências (recria a pasta node_modules)
 npm install
-Para ligar o servidor do Frontend, executa:
 
+# 3. Liga o servidor do Frontend
 npm start
-O browser deverá abrir automaticamente o projeto no endereço http://localhost:3000.
 
-Resumo para o Dia-a-Dia
-Git: Verifica sempre se estás na tua branch antes de fazeres git commit.
-Backend: Executa venv\Scripts\activate e depois python manage.py runserver.
-Frontend: Entra na pasta e executa npm start.
+
+O browser vai abrir automaticamente em http://localhost:3000.
+
+🧪 Testes Automatizados (A nossa rede de segurança)
+
+Para garantirmos que o nosso Refactoring não estraga código antigo, temos testes automáticos. Deves corrê-los regularmente antes de finalizares as tuas tarefas.
+
+Testar o Backend (Django)
+
+Os testes validam regras de negócio e a comunicação da API usando uma base de dados fantasma temporária.
+No terminal do backend (com o venv ativado), corre:
+
+python manage.py test api
+
+
+Testar o Frontend (React)
+
+Os testes validam a interface (UI/UX) simulando o comportamento de um utilizador, sem precisar de internet ou base de dados.
+No terminal do frontend, corre:
+
+npm test
+
+
+(Carrega na tecla a se ele perguntar se queres correr todos os testes).
+
+📌 Resumo para o Dia-a-Dia
+
+Depois da primeira configuração, o teu dia-a-dia será apenas isto:
+
+Docker: Abre o Docker Desktop e verifica se o contentor da BD está a correr.
+
+Backend: Entra na pasta, corre venv\Scripts\activate e depois python manage.py runserver.
+
+Frontend: Entra na pasta e corre npm start.
+
+Git: Faz os teus commits sempre na tua branch!
