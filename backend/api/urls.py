@@ -1,11 +1,18 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import FeatureRequestViewSet
+from .views import (
+    FeatureRequestViewSet,
+    RegisterView,
+    CustomLoginView,
+    UserManagementViewSet
+)
 
-# O Router cria automaticamente os URLs para GET, POST, PUT e DELETE
 router = DefaultRouter()
 router.register(r'requests', FeatureRequestViewSet)
+router.register(r'users', UserManagementViewSet)
 
 urlpatterns = [
+    path('auth/register/', RegisterView.as_view(), name='auth_register'),
+    path('auth/login/', CustomLoginView.as_view(), name='auth_login'),
     path('', include(router.urls)),
 ]

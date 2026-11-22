@@ -1,4 +1,48 @@
 from django.db import models
+from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.conf import settings
+
+class CustomUserManager(BaseUserManager):
+    def create_user(self, email, full_name, password=None, role='customer', **extra_fields):
+        if not email:
+            raise ValueError('O email é obrigatório')
+        email = self.normalize_email(email)
+        user = self.model(email=email, full_name=full_name, role=role, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, email, full_name, password=None, **extra_fields):
+        extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
+        extra_fields.setdefault('is_active', True)
+        return self.create_user(email, full_name, password, **extra_fields)
+
+
+class CustomUser(AbstractBaseUser, PermissionsMixin):
+    ROLE_CHOICES = [
+        ('customer', 'Customer'),
+        ('developer', 'Developer'),
+        ('product_owner', 'Product Owner'),
+        ('scrum_master', 'Scrum Master'),
+    ]
+
+    email = models.EmailField(unique=True)
+    full_name = models.CharField(max_length=150)
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='customer')
+    is_active = models.BooleanField(default=True)
+    is_staff = models.BooleanField(default=False)
+    date_joined = models.DateTimeField(auto_now_add=True)
+
+    objects = CustomUserManager()
+
+    USERNAME_FIELD = 'email'
+    REQUIRED_FIELDS = ['full_name']
+
+    def __str__(self):
+        admin_tag = " [Admin]" if self.is_staff else ""
+        return f"{self.full_name} ({self.get_role_display()}){admin_tag}"
+
 
 class FeatureRequest(models.Model):
     STATUS_CHOICES = [
@@ -9,7 +53,7 @@ class FeatureRequest(models.Model):
     ]
 
     CATEGORY_CHOICES = [
-       ('bug', 'Bug / Error'),
+        ('bug', 'Bug / Error'),
         ('feature', 'New Feature'),
         ('enhancement', 'Enhancement'),
         ('ui_ux', 'UI / UX Design'),
@@ -17,23 +61,31 @@ class FeatureRequest(models.Model):
     ]
 
     PRODUCT_CHOICES = [
-       ('auth', 'Authentication & Users'),
+        ('auth', 'Authentication & Users'),
         ('dashboard', 'Dashboard & Core'),
         ('reports', 'Reports & Analytics'),
         ('settings', 'System Settings'),
         ('integrations', 'Integrations (API, Email, etc)'),
         ('other', 'Other Module')
     ]
-    # Fazer Validacao aqui tambem!!!
+
     title = models.CharField(max_length=80)
     description = models.TextField()
-    
     product_module = models.CharField(max_length=50, choices=PRODUCT_CHOICES, default='reports')
-    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='reporting')
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='feature')
     tags = models.CharField(max_length=255, blank=True, help_text="Tags separadas por vírgula")
     attachment = models.FileField(upload_to='attachments/', null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='under_review')
     created_at = models.DateTimeField(auto_now_add=True)
+    
+    # Ligação ao autor do pedido
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, 
+        on_delete=models.CASCADE, 
+        related_name='feature_requests',
+        null=True, 
+        blank=True
+    )
 
     def __str__(self):
         return self.title

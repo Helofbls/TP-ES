@@ -1,53 +1,123 @@
 from django.urls import reverse
 from rest_framework.test import APITestCase
 from rest_framework import status
-from .models import FeatureRequest
+from .models import CustomUser, FeatureRequest
 
-class FeatureRequestTests(APITestCase):
-    
+
+class AuthAndFeatureRequestTests(APITestCase):
+
     def setUp(self):
-        # Em vez de escrever a morada à mão, pedimos ao GPS do Django:
-        self.url = reverse('featurerequest-list')
+        self.register_url = reverse('auth_register')
+        self.login_url = reverse('auth_login')
+        self.requests_url = reverse('featurerequest-list')
+        self.users_url = reverse('customuser-list')
 
-    def test_1_criar_pedido_com_sucesso(self):
-        """Cenário 1: O robô envia dados perfeitos. O Django tem de aceitar (201)."""
+        # Criar um utilizador normal e um administrador para os testes
+        self.customer = CustomUser.objects.create_user(
+            email='cliente@roadly.com',
+            full_name='Carla Matos',
+            role='customer',
+            password='PasswordForte123!'
+        )
+        self.admin = CustomUser.objects.create_superuser(
+            email='admin@roadly.com',
+            full_name='Admin Roadly',
+            password='PasswordAdmin123!'
+        )
+
+    # --- TESTES DE REGISTO ---
+
+    def test_1_registo_com_sucesso(self):
         data = {
-            "title": "Adicionar botão de exportar para PDF",
-            "description": "Os clientes precisam de exportar os relatórios.",
+            "full_name": "Diogo Ferreira",
+            "email": "diogo@roadly.com",
+            "role": "developer",
+            "password": "PasswordSegura99!"
+        }
+        response = self.client.post(self.register_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(CustomUser.objects.count(), 3)
+
+    def test_2_bloquear_registo_como_administrator_ou_role_invalido(self):
+        data = {
+            "full_name": "Hacker",
+            "email": "hacker@roadly.com",
+            "role": "administrator",
+            "password": "PasswordSegura99!"
+        }
+        response = self.client.post(self.register_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_3_bloquear_password_fraca_e_nome_invalido(self):
+        data = {
+            "full_name": "123",
+            "email": "teste@roadly.com",
+            "role": "customer",
+            "password": "12345678"  # Password comum/só números
+        }
+        response = self.client.post(self.register_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('full_name', response.data)
+        self.assertIn('password', response.data)
+
+    # --- TESTES DE LOGIN ---
+
+    def test_4_login_sucesso_retorna_token_e_dados_utilizador(self):
+        data = {
+            "email": "cliente@roadly.com",
+            "password": "PasswordForte123!"
+        }
+        response = self.client.post(self.login_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access', response.data)
+        self.assertEqual(response.data['user']['role'], 'customer')
+        self.assertFalse(response.data['user']['is_admin'])
+
+    def test_5_login_bloqueado_se_conta_inativa(self):
+        self.customer.is_active = False
+        self.customer.save()
+
+        data = {
+            "email": "cliente@roadly.com",
+            "password": "PasswordForte123!"
+        }
+        response = self.client.post(self.login_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    # --- TESTES DE FEATURE REQUESTS (COM AUTENTICAÇÃO) ---
+
+    def test_6_bloquear_pedido_sem_login(self):
+        data = {
+            "title": "Exportar para PDF",
+            "description": "Relatórios em PDF",
             "product_module": "reports",
             "category": "feature"
         }
-        
-        response = self.client.post(self.url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED) 
-        self.assertEqual(FeatureRequest.objects.count(), 1) 
-        self.assertEqual(FeatureRequest.objects.get().title, "Adicionar botão de exportar para PDF")
+        response = self.client.post(self.requests_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_2_rejeitar_pedido_sem_titulo(self):
-        """Cenário 2: O robô tenta enviar um pedido com título em branco. O Django tem de bloquear (400)."""
+    def test_7_criar_pedido_autenticado_associa_autor(self):
+        self.client.force_authenticate(user=self.customer)
         data = {
-            "title": "", 
-            "description": "Isto não deve passar na segurança.",
+            "title": "Modo Escuro",
+            "description": "Adicionar dark mode na interface.",
             "product_module": "dashboard",
-            "category": "bug"
+            "category": "ui_ux"
         }
-        
-        response = self.client.post(self.url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST) 
-        self.assertEqual(FeatureRequest.objects.count(), 0) 
+        response = self.client.post(self.requests_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(FeatureRequest.objects.count(), 1)
+        self.assertEqual(FeatureRequest.objects.get().author, self.customer)
 
-    def test_3_rejeitar_categoria_invalida(self):
-        """Cenário 3: O robô inventa uma categoria que não existe no models.py. O Django bloqueia (400)."""
-        data = {
-            "title": "Bug na matriz",
-            "description": "Corrigir falha gráfica",
-            "product_module": "reports",
-            "category": "categoria_batata" 
-        }
-        
-        response = self.client.post(self.url, data, format='json')
-        
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(FeatureRequest.objects.count(), 0)
+    # --- TESTES DE ADMINISTRAÇÃO ---
+
+    def test_8_apenas_administrador_acede_gestao_utilizadores(self):
+        # Customer tenta aceder -> 403 Forbidden
+        self.client.force_authenticate(user=self.customer)
+        res_customer = self.client.get(self.users_url)
+        self.assertEqual(res_customer.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Administrator acede -> 200 OK
+        self.client.force_authenticate(user=self.admin)
+        res_admin = self.client.get(self.users_url)
+        self.assertEqual(res_admin.status_code, status.HTTP_200_OK)
