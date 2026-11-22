@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+test('renderiza o ecrã de login do Roadly quando não há sessão ativa', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Sign in/i })).toBeInTheDocument();
+  expect(screen.getByText(/Roadly/i)).toBeInTheDocument();
 });
