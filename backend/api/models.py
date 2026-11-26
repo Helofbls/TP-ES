@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.conf import settings
 
+
 class CustomUserManager(BaseUserManager):
     def create_user(self, email, full_name, password=None, role='customer', **extra_fields):
         if not email:
@@ -46,18 +47,23 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
 class FeatureRequest(models.Model):
     STATUS_CHOICES = [
-        ('under_review', 'Under Review'),
+        ('new', 'New'),
+        ('under_review', 'Under review'),
+        ('approved', 'Approved'),
         ('planned', 'Planned'),
-        ('in_progress', 'In Progress'),
+        ('in_progress', 'In progress'),
         ('completed', 'Completed'),
     ]
 
     CATEGORY_CHOICES = [
-        ('bug', 'Bug / Error'),
         ('feature', 'New Feature'),
+        ('bug', 'Bug / Error'),
         ('enhancement', 'Enhancement'),
-        ('ui_ux', 'UI / UX Design'),
-        ('other', 'Other Category')
+        ('ui_ux', 'UI / UX'),
+        ('reporting', 'Reporting'),
+        ('integration', 'Integration'),
+        ('performance', 'Performance'),
+        ('other', 'Other'),
     ]
 
     PRODUCT_CHOICES = [
@@ -66,7 +72,7 @@ class FeatureRequest(models.Model):
         ('reports', 'Reports & Analytics'),
         ('settings', 'System Settings'),
         ('integrations', 'Integrations (API, Email, etc)'),
-        ('other', 'Other Module')
+        ('other', 'Other Module'),
     ]
 
     title = models.CharField(max_length=80)
@@ -75,17 +81,72 @@ class FeatureRequest(models.Model):
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='feature')
     tags = models.CharField(max_length=255, blank=True, help_text="Tags separadas por vírgula")
     attachment = models.FileField(upload_to='attachments/', null=True, blank=True)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='under_review')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='new')
     created_at = models.DateTimeField(auto_now_add=True)
-    
-    # Ligação ao autor do pedido
+
     author = models.ForeignKey(
-        settings.AUTH_USER_MODEL, 
-        on_delete=models.CASCADE, 
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name='feature_requests',
-        null=True, 
+        null=True,
+        blank=True
+    )
+
+    votes = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name='voted_requests',
         blank=True
     )
 
     def __str__(self):
         return self.title
+
+
+class FeatureRequestComment(models.Model):
+    feature_request = models.ForeignKey(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='comments'
+    )
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='replies'
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='request_comments'
+    )
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"Comment by {self.author.full_name} on {self.feature_request.title}"
+
+
+class FeatureRequestActivity(models.Model):
+    feature_request = models.ForeignKey(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='activities'
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+    description = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.description
