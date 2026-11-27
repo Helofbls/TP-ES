@@ -2,6 +2,10 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 from rest_framework import status
 from .models import CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity
+from django.core import mail
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 
 
 class AuthAndFeatureRequestTests(APITestCase):
@@ -269,3 +273,43 @@ class AuthAndFeatureRequestTests(APITestCase):
         self.assertNotIn('Rui Pereira', names)
         for user_item in res.data:
             self.assertNotIn('email', user_item)
+
+# --- Teste de Reset Password ---
+class PasswordResetTests(APITestCase):
+
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(
+            email='cliente@roadly.com', full_name='Carla Matos', password='PasswordForte123!'
+        )
+        self.request_url = reverse('auth_password_reset')
+        self.confirm_url = reverse('auth_password_reset_confirm')
+
+    def test_pedido_com_email_existente_envia_email(self):
+        response = self.client.post(self.request_url, {'email': 'cliente@roadly.com'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_pedido_com_email_inexistente_responde_igual_sem_enviar(self):
+        response = self.client.post(self.request_url, {'email': 'ninguem@roadly.com'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_confirmar_com_token_invalido_falha(self):
+        data = {'uid': 'abc', 'token': 'invalido', 'password': 'NovaPassword123!'}
+        response = self.client.post(self.confirm_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_confirmar_com_token_valido_altera_password_e_invalida_link(self):
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = default_token_generator.make_token(self.user)
+        data = {'uid': uid, 'token': token, 'password': 'NovaPassword123!'}
+
+        response = self.client.post(self.confirm_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('NovaPassword123!'))
+
+        # O mesmo link não pode ser reutilizado
+        data['password'] = 'OutraPassword123!'
+        response2 = self.client.post(self.confirm_url, data, format='json')
+        self.assertEqual(response2.status_code, status.HTTP_400_BAD_REQUEST)

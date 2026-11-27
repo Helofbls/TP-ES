@@ -6,7 +6,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Checkbox } from '../ui/checkbox';
 
-const Login = ({ onSwitchToRegister }) => {
+const Login = ({ onSwitchToRegister, onForgotPassword }) => {
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -96,7 +96,7 @@ const Login = ({ onSwitchToRegister }) => {
           </div>
           <button
             type="button"
-            onClick={() => alert('Funcionalidade disponível em breve.')}
+            onClick={onForgotPassword}
             className="font-medium text-[#1D4ED8] hover:underline"
           >
             Forgot password?

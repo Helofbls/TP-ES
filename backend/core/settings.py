@@ -168,3 +168,7 @@ SIMPLE_JWT = {
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+
+# --- Recuperação de palavra-passe (P3) ---
+FRONTEND_URL = 'http://localhost:3000'
+PASSWORD_RESET_TIMEOUT = 3600

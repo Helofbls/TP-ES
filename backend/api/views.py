@@ -18,7 +18,15 @@ from .serializers import (
     FeatureRequestSerializer,
     FeatureRequestCommentSerializer,
     FeatureRequestActivitySerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetConfirmSerializer,
 )
+
+#--------------------------- P3 ------------------------------
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 
 TEAM_ROLES = ['product_owner', 'scrum_master', 'developer']
 
@@ -275,3 +283,50 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
         activities_qs = feature_request.activities.select_related('actor').all()
         serializer = FeatureRequestActivitySerializer(activities_qs, many=True)
         return Response(serializer.data)
+
+    
+#P3
+class PasswordResetRequestView(generics.GenericAPIView):
+    permission_classes = [permissions.AllowAny]
+    serializer_class = PasswordResetRequestSerializer
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = CustomUser.objects.filter(
+            email__iexact=serializer.validated_data['email'],
+            is_active=True,
+        ).first()
+
+        if user:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            link = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
+            send_mail(
+                subject='Roadly - recuperar palavra-passe',
+                message=(
+                    f'Para definires uma nova palavra-passe abre este link:\n{link}\n\n'
+                    'Se não foste tu a pedir, ignora este email.'
+                ),
+                from_email='Roadly <no-reply@roadly.local>',
+                recipient_list=[user.email],
+            )
+
+        # Mesma resposta exista o email ou não
+        return Response({'detail': 'Se o email existir, enviámos um link de recuperação.'})
+
+
+class PasswordResetConfirmView(generics.GenericAPIView):
+    permission_classes = [permissions.AllowAny]
+    serializer_class = PasswordResetConfirmSerializer
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = serializer.validated_data['user']
+        user.set_password(serializer.validated_data['password'])
+        user.save()
+
+        return Response({'detail': 'Palavra-passe alterada com sucesso.'})

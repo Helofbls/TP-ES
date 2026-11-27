@@ -21,5 +21,9 @@ urlpatterns = [
     path('auth/refresh/', CookieTokenRefreshView.as_view(), name='auth_refresh'),
     path('auth/logout/', LogoutView.as_view(), name='auth_logout'),
     path('auth/me/', CurrentUserView.as_view(), name='auth_me'),
+    # P3
+    path('auth/password-reset/', PasswordResetRequestView.as_view(), name='auth_password_reset'),
+    path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth_password_reset_confirm'),
+
     path('', include(router.urls)),
 ]
