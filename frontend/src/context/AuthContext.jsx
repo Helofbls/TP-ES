@@ -1,7 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 
 const AuthContext = createContext(null);
-
 const API_BASE_URL = 'http://localhost:8000/api';
 
 export const AuthProvider = ({ children }) => {
@@ -10,33 +9,61 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const savedToken = localStorage.getItem('access_token') || sessionStorage.getItem('access_token');
-    const savedUser = localStorage.getItem('user') || sessionStorage.getItem('user');
+    // Limpa eventuais restos antigos de storage
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('user');
+    sessionStorage.removeItem('access_token');
+    sessionStorage.removeItem('refresh_token');
+    sessionStorage.removeItem('user');
 
-    if (savedToken && savedUser) {
-      setToken(savedToken);
-      setUser(JSON.parse(savedUser));
-    }
-    setLoading(false);
+    const restoreSession = async () => {
+      try {
+        const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh/`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+
+        if (!refreshRes.ok) {
+          setLoading(false);
+          return;
+        }
+
+        const { access } = await refreshRes.json();
+
+        // 2. Obtém os dados reais do utilizador com o novo access token
+        const meRes = await fetch(`${API_BASE_URL}/auth/me/`, {
+          headers: { Authorization: `Bearer ${access}` },
+        });
+
+        if (meRes.ok) {
+          const userData = await meRes.json();
+          setToken(access);
+          setUser(userData);
+        }
+      } catch {
+        setToken(null);
+        setUser(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    restoreSession();
   }, []);
 
   const login = async (email, password, keepSignedIn = false) => {
     const response = await fetch(`${API_BASE_URL}/auth/login/`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, keep_signed_in: keepSignedIn }),
     });
 
     const data = await response.json();
-
     if (!response.ok) {
       throw new Error(data.detail || 'Email ou password incorretos.');
     }
-
-    const storage = keepSignedIn ? localStorage : sessionStorage;
-    storage.setItem('access_token', data.access);
-    storage.setItem('refresh_token', data.refresh);
-    storage.setItem('user', JSON.stringify(data.user));
 
     setToken(data.access);
     setUser(data.user);
@@ -47,16 +74,10 @@ export const AuthProvider = ({ children }) => {
     const response = await fetch(`${API_BASE_URL}/auth/register/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        full_name: fullName,
-        email,
-        role,
-        password,
-      }),
+      body: JSON.stringify({ full_name: fullName, email, role, password }),
     });
 
     const data = await response.json();
-
     if (!response.ok) {
       const firstErrorKey = Object.keys(data)[0];
       const errorMessage = Array.isArray(data[firstErrorKey])
@@ -96,17 +117,17 @@ export const AuthProvider = ({ children }) => {
     if (!response.ok) throw new Error(firstError(data, 'Não foi possível alterar a palavra-passe.'));
     return data;
   };
-
-  const logout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('user');
-    sessionStorage.removeItem('access_token');
-    sessionStorage.removeItem('refresh_token');
-    sessionStorage.removeItem('user');
-
-    setToken(null);
-    setUser(null);
+  
+  const logout = async () => {
+    try {
+      await fetch(`${API_BASE_URL}/auth/logout/`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } finally {
+      setToken(null);
+      setUser(null);
+    }
   };
 
   return (
