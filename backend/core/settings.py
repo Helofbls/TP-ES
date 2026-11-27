@@ -156,3 +156,7 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
 }
+
+# --- Recuperação de palavra-passe (P3) ---
+FRONTEND_URL = 'http://localhost:3000'
+PASSWORD_RESET_TIMEOUT = 3600

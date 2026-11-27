@@ -68,6 +68,35 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  //P3
+
+    const firstError = (data, fallback) => {
+    const key = Object.keys(data)[0];
+    return Array.isArray(data[key]) ? data[key][0] : fallback;
+  };
+
+  const requestPasswordReset = async (email) => {
+    const response = await fetch(`${API_BASE_URL}/auth/password-reset/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(firstError(data, 'Não foi possível enviar o email.'));
+    return data;
+  };
+
+  const confirmPasswordReset = async (uid, token, password) => {
+    const response = await fetch(`${API_BASE_URL}/auth/password-reset/confirm/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid, token, password }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(firstError(data, 'Não foi possível alterar a palavra-passe.'));
+    return data;
+  };
+
   const logout = () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
@@ -81,7 +110,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, login, register, logout, requestPasswordReset, confirmPasswordReset }}>
       {children}
     </AuthContext.Provider>
   );

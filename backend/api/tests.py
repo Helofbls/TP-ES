@@ -121,3 +121,32 @@ class AuthAndFeatureRequestTests(APITestCase):
         self.client.force_authenticate(user=self.admin)
         res_admin = self.client.get(self.users_url)
         self.assertEqual(res_admin.status_code, status.HTTP_200_OK)
+
+# --- Teste de Reset Password ---
+
+from django.core import mail
+
+
+class PasswordResetTests(APITestCase):
+
+    def setUp(self):
+        self.user = CustomUser.objects.create_user(
+            email='cliente@roadly.com', full_name='Carla Matos', password='PasswordForte123!'
+        )
+        self.request_url = reverse('auth_password_reset')
+        self.confirm_url = reverse('auth_password_reset_confirm')
+
+    def test_pedido_com_email_existente_envia_email(self):
+        response = self.client.post(self.request_url, {'email': 'cliente@roadly.com'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_pedido_com_email_inexistente_responde_igual_sem_enviar(self):
+        response = self.client.post(self.request_url, {'email': 'ninguem@roadly.com'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_confirmar_com_token_invalido_falha(self):
+        data = {'uid': 'abc', 'token': 'invalido', 'password': 'NovaPassword123!'}
+        response = self.client.post(self.confirm_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

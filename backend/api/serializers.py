@@ -2,6 +2,10 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import CustomUser, FeatureRequest
+#--------------------------- P3 ------------------------------
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_str
+from django.utils.http import urlsafe_base64_decode
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
@@ -58,3 +62,30 @@ class FeatureRequestSerializer(serializers.ModelSerializer):
         model = FeatureRequest
         fields = '__all__'
         read_only_fields = ['author', 'created_at']
+
+#P3
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
+    def validate(self, attrs):
+        try:
+            user_id = force_str(urlsafe_base64_decode(attrs['uid']))
+            user = CustomUser.objects.get(pk=user_id)
+        except (ValueError, TypeError, OverflowError, CustomUser.DoesNotExist):
+            raise serializers.ValidationError({'token': 'O link é inválido ou expirou.'})
+
+        if not default_token_generator.check_token(user, attrs['token']):
+            raise serializers.ValidationError({'token': 'O link é inválido ou expirou.'})
+
+        attrs['user'] = user
+        return attrs
