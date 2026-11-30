@@ -89,9 +89,17 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
               </a>
             </li>
             <li>
-              <a href="#" className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100">
+                <button
+                type="button"
+                onClick={() => onNavigate('team')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === 'team'
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
                 <Users size={18} /> Team workspace
-              </a>
+              </button>
             </li>
             <li>
               <a href="#" className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100">

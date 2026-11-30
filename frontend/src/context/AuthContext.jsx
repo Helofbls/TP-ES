@@ -92,6 +92,7 @@ export const AuthProvider = ({ children }) => {
   //P3
 
     const firstError = (data, fallback) => {
+    if (typeof data.detail === 'string') return data.detail;
     const key = Object.keys(data)[0];
     return Array.isArray(data[key]) ? data[key][0] : fallback;
   };

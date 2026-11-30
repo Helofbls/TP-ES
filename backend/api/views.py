@@ -10,6 +10,8 @@ from .models import (
     FeatureRequest,
     FeatureRequestComment,
     FeatureRequestActivity,
+    Team,
+    TeamInvitation,
 )
 from .serializers import (
     RegisterSerializer,
@@ -20,6 +22,9 @@ from .serializers import (
     FeatureRequestActivitySerializer,
     PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer,
+    TeamSerializer,
+    TeamMessageSerializer,
+    TeamInvitationSerializer,
 )
 
 #--------------------------- P3 ------------------------------
@@ -27,6 +32,12 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+from rest_framework.throttling import AnonRateThrottle
+#--------------------------- P12 ------------------------------
+from rest_framework.exceptions import PermissionDenied
+from django.db import transaction
+from django.utils import timezone
+
 
 TEAM_ROLES = ['product_owner', 'scrum_master', 'developer']
 
@@ -286,9 +297,14 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
 
     
 #P3
+class PasswordResetRateThrottle(AnonRateThrottle):
+    # Máximo de 5 pedidos de recuperação por hora, por endereço IP
+    scope = 'password_reset'
+    rate = '5/hour'
 class PasswordResetRequestView(generics.GenericAPIView):
     permission_classes = [permissions.AllowAny]
     serializer_class = PasswordResetRequestSerializer
+    throttle_classes = [PasswordResetRateThrottle]
 
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
@@ -312,6 +328,9 @@ class PasswordResetRequestView(generics.GenericAPIView):
                 from_email='Roadly <no-reply@roadly.local>',
                 recipient_list=[user.email],
             )
+            if settings.DEBUG:
+            # Em desenvolvimento o email aparece codificado no terminal; isto mostra o link limpo
+                print(f'\n[DEV] Link de recuperação para {user.email}:\n{link}\n')
 
         # Mesma resposta exista o email ou não
         return Response({'detail': 'Se o email existir, enviámos um link de recuperação.'})
@@ -330,3 +349,230 @@ class PasswordResetConfirmView(generics.GenericAPIView):
         user.save()
 
         return Response({'detail': 'Palavra-passe alterada com sucesso.'})
+
+#--------------------------- P12 ------------------------------
+def is_admin_user(user):
+    return bool(user.is_staff or user.is_superuser)
+
+
+def can_create_teams(user):
+    return is_admin_user(user) or user.role == 'scrum_master'
+
+
+def team_rank(team, user):
+    """Nível de uma pessoa na equipa: admin > dono > scrum master > restantes."""
+    if is_admin_user(user):
+        return 3
+    if team.created_by_id == user.id:
+        return 2
+    if user.role == 'scrum_master':
+        return 1
+    return 0
+
+
+class TeamViewSet(viewsets.ModelViewSet):
+    serializer_class = TeamSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = Team.objects.prefetch_related('members')
+        if is_admin_user(user):
+            return queryset
+        # Todos os outros (incluindo Scrum Masters) só veem as equipas de que são membros
+        return queryset.filter(members=user)
+
+    def _require_manager(self, team):
+        # Gerir: admin, ou membro da equipa que seja Scrum Master ou dono
+        user = self.request.user
+        if is_admin_user(user):
+            return
+        is_member = team.members.filter(id=user.id).exists()
+        is_owner = team.created_by_id == user.id
+        if not (is_member and (user.role == 'scrum_master' or is_owner)):
+            raise PermissionDenied('Só o dono, um Scrum Master da equipa ou um administrador pode fazer isto.')
+
+    def _transfer_ownership(self, team, leaving_member):
+        # Usado quando um admin remove o dono: a equipa passa para outro Scrum Master (ou fica sem dono)
+        successor = (
+            team.members.filter(role='scrum_master')
+            .exclude(id=leaving_member.id)
+            .order_by('full_name')
+            .first()
+        )
+        team.created_by = successor
+        team.save(update_fields=['created_by'])
+
+    def perform_create(self, serializer):
+        if not can_create_teams(self.request.user):
+            raise PermissionDenied('Só o Scrum Master ou um administrador pode criar equipas.')
+        team = serializer.save(created_by=self.request.user)
+        team.members.add(self.request.user)
+
+    def perform_update(self, serializer):
+        self._require_manager(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._require_manager(instance)
+        instance.delete()
+
+    @action(detail=True, methods=['delete'], url_path=r'members/(?P<user_id>[^/.]+)')
+    def remove_member(self, request, pk=None, user_id=None):
+        team = self.get_object()
+
+        member = team.members.filter(id=user_id).first()
+        if not member:
+            return Response({'detail': 'Este utilizador não é membro da equipa.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if team.members.count() == 1:
+            return Response(
+                {'detail': 'A equipa não pode ficar sem membros. Convida outra pessoa antes de saíres.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if member.id == request.user.id:
+            # O dono tem de passar a posse antes de sair
+            if team.created_by_id == member.id:
+                return Response(
+                    {'detail': 'És o dono desta equipa. Passa a posse a outro membro antes de saíres.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        else:
+            # Remover outra pessoa: só quem gere, e só quem está abaixo de nós
+            self._require_manager(team)
+            if team_rank(team, member) >= team_rank(team, request.user):
+                return Response(
+                    {'detail': 'Não podes remover alguém com o mesmo nível ou acima do teu nesta equipa.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+            if team.created_by_id == member.id:
+                self._transfer_ownership(team, member)
+
+        team.members.remove(member)
+        return Response(TeamSerializer(team).data)
+
+    @action(detail=True, methods=['post'], url_path='transfer-ownership')
+    def transfer_ownership(self, request, pk=None):
+        team = self.get_object()
+
+        if not (is_admin_user(request.user) or team.created_by_id == request.user.id):
+            raise PermissionDenied('Só o dono da equipa ou um administrador pode passar a posse.')
+
+        new_owner = team.members.filter(id=request.data.get('user_id')).first()
+        if not new_owner:
+            return Response(
+                {'detail': 'O novo dono tem de ser membro da equipa.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        team.created_by = new_owner
+        team.save(update_fields=['created_by'])
+        return Response(TeamSerializer(team).data)
+
+    @action(detail=True, methods=['get', 'post'])
+    def messages(self, request, pk=None):
+        team = self.get_object()
+
+        if request.method == 'GET':
+            serializer = TeamMessageSerializer(team.messages.select_related('author'), many=True)
+            return Response(serializer.data)
+
+        if not team.members.filter(id=request.user.id).exists():
+            return Response(
+                {'detail': 'Só os membros da equipa podem enviar mensagens.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        serializer = TeamMessageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(team=team, author=request.user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get', 'post'])
+    def invitations(self, request, pk=None):
+        team = self.get_object()
+        self._require_manager(team)
+
+        if request.method == 'GET':
+            pending = team.invitations.filter(status='pending').select_related('invited_user', 'invited_by')
+            return Response(TeamInvitationSerializer(pending, many=True).data)
+
+        email = (request.data.get('email') or '').strip()
+        if not email:
+            return Response({'detail': 'Indica o email da pessoa a convidar.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        invited = CustomUser.objects.filter(email__iexact=email, is_active=True).first()
+        if not invited:
+            return Response({'detail': 'Não existe nenhuma conta ativa com esse email.'}, status=status.HTTP_404_NOT_FOUND)
+        if invited.role not in TEAM_ROLES:
+            return Response(
+                {'detail': 'Só developers, product owners e scrum masters podem ser membros de uma equipa.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if team.members.filter(id=invited.id).exists():
+            return Response({'detail': 'Essa pessoa já é membro da equipa.'}, status=status.HTTP_400_BAD_REQUEST)
+        if team.invitations.filter(invited_user=invited, status='pending').exists():
+            return Response({'detail': 'Já existe um convite pendente para essa pessoa.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        invitation = TeamInvitation.objects.create(team=team, invited_user=invited, invited_by=request.user)
+
+        link = f"{settings.FRONTEND_URL}/#team"
+        send_mail(
+            subject=f'Roadly - convite para a equipa {team.name}',
+            message=(
+                f'{request.user.full_name} convidou-te para a equipa "{team.name}".\n'
+                f'Para aceitares ou recusares, entra no Roadly e abre o Team workspace:\n{link}\n'
+            ),
+            from_email='Roadly <no-reply@roadly.local>',
+            recipient_list=[invited.email],
+            fail_silently=True,
+        )
+
+        return Response(TeamInvitationSerializer(invitation).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['delete'], url_path=r'invitations/(?P<invitation_id>[^/.]+)')
+    def cancel_invitation(self, request, pk=None, invitation_id=None):
+        team = self.get_object()
+        self._require_manager(team)
+
+        invitation = team.invitations.filter(id=invitation_id, status='pending').first()
+        if not invitation:
+            return Response({'detail': 'Convite não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+
+        invitation.status = 'cancelled'
+        invitation.responded_at = timezone.now()
+        invitation.save(update_fields=['status', 'responded_at'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+class MyTeamInvitationViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = TeamInvitationSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        # Cada pessoa só vê os seus próprios convites pendentes
+        return (
+            TeamInvitation.objects
+            .filter(invited_user=self.request.user, status='pending')
+            .select_related('team', 'invited_by')
+        )
+
+    def _respond(self, new_status):
+        invitation = self.get_object()
+        with transaction.atomic():
+            invitation.status = new_status
+            invitation.responded_at = timezone.now()
+            invitation.save(update_fields=['status', 'responded_at'])
+            if new_status == 'accepted':
+                invitation.team.members.add(invitation.invited_user)
+        return invitation
+
+    @action(detail=True, methods=['post'])
+    def accept(self, request, pk=None):
+        invitation = self._respond('accepted')
+        return Response({'detail': f'Entraste na equipa {invitation.team.name}.'})
+
+    @action(detail=True, methods=['post'])
+    def decline(self, request, pk=None):
+        self._respond('declined')
+        return Response({'detail': 'Convite recusado.'})
