@@ -6,6 +6,9 @@ from .models import (
     FeatureRequest,
     FeatureRequestComment,
     FeatureRequestActivity,
+    Team,
+    TeamMessage,
+    TeamInvitation,
 )
 
 #--------------------------- P3 ------------------------------
@@ -180,3 +183,53 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
         attrs['user'] = user
         return attrs
+
+class TeamMemberSerializer(serializers.ModelSerializer):
+    role_label = serializers.CharField(source='get_role_display', read_only=True)
+    is_admin = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CustomUser
+        fields = ['id', 'full_name', 'email', 'role', 'role_label', 'is_admin']
+
+    def get_is_admin(self, obj):
+        return bool(obj.is_staff or obj.is_superuser)
+
+
+class TeamSerializer(serializers.ModelSerializer):
+    members = TeamMemberSerializer(many=True, read_only=True)
+    members_count = serializers.IntegerField(source='members.count', read_only=True)
+    owner = serializers.IntegerField(source='created_by_id', read_only=True)
+
+    class Meta:
+        model = Team
+        fields = ['id', 'name', 'description', 'owner', 'members', 'members_count', 'created_at']
+        read_only_fields = ['created_at']
+
+
+class TeamMessageSerializer(serializers.ModelSerializer):
+    author_name = serializers.ReadOnlyField(source='author.full_name')
+
+    class Meta:
+        model = TeamMessage
+        fields = ['id', 'content', 'author', 'author_name', 'created_at']
+        read_only_fields = ['author', 'created_at']
+
+    def validate_content(self, value):
+        cleaned = value.strip()
+        if not cleaned:
+            raise serializers.ValidationError('A mensagem não pode estar vazia.')
+        return cleaned
+class TeamInvitationSerializer(serializers.ModelSerializer):
+    team_name = serializers.ReadOnlyField(source='team.name')
+    invited_user_name = serializers.ReadOnlyField(source='invited_user.full_name')
+    invited_user_email = serializers.ReadOnlyField(source='invited_user.email')
+    invited_by_name = serializers.ReadOnlyField(source='invited_by.full_name')
+
+    class Meta:
+        model = TeamInvitation
+        fields = [
+            'id', 'team', 'team_name', 'invited_user', 'invited_user_name',
+            'invited_user_email', 'invited_by_name', 'status', 'created_at', 'responded_at',
+        ]
+        read_only_fields = fields

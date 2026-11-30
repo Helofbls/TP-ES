@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import FeatureRequestList from './components/FeatureRequestList';
@@ -10,6 +10,17 @@ import Register from './components/auth/Register';
 //P3
 import ForgotPassword from './components/auth/ForgotPassword';
 import ResetPassword from './components/auth/ResetPassword';
+//P12
+import TeamWorkspacePage from './components/team/TeamWorkspacePage';
+
+// Páginas que podem ficar guardadas no endereço (#team, #admin...).
+// Quem criar uma página nova acrescenta-a aqui.
+const PAGES = ['requests', 'team', 'admin'];
+
+const getPageFromHash = () => {
+  const page = window.location.hash.replace('#', '');
+  return PAGES.includes(page) ? page : 'requests';
+};
 
 const AppContent = () => {
   const { user, loading } = useAuth();
@@ -17,10 +28,17 @@ const AppContent = () => {
   const resetUid = params.get('uid');
   const resetToken = params.get('token');
   const [authView, setAuthView] = useState(resetUid && resetToken ? 'reset' : 'login');
-  const [activePage, setActivePage] = useState('requests');
+  const [activePage, setActivePage] = useState(getPageFromHash);
   const [requestSubView, setRequestSubView] = useState('list'); 
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [editingRequest, setEditingRequest] = useState(null);
+
+  // Botões "voltar" e "avançar" do browser
+  useEffect(() => {
+    const onHashChange = () => setActivePage(getPageFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   if (loading) {
     return (
@@ -59,6 +77,7 @@ const AppContent = () => {
 
   const handleNavigate = (page) => {
     setActivePage(page);
+    window.location.hash = page;
     if (page === 'requests') {
       setRequestSubView('list');
       setSelectedRequestId(null);
@@ -79,8 +98,10 @@ const AppContent = () => {
 
   return (
     <Layout activePage={activePage} onNavigate={handleNavigate}>
-      {activePage === 'admin' && user.is_admin ? (
+            {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
+      ) : activePage === 'team' ? (
+        <TeamWorkspacePage />
       ) : requestSubView === 'create' ? (
         <FeatureRequestForm
           onBack={() => setRequestSubView('list')}

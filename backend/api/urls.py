@@ -10,11 +10,15 @@ from .views import (
     CurrentUserView,
     PasswordResetRequestView,
     PasswordResetConfirmView,
+    TeamViewSet,
+    MyTeamInvitationViewSet,
 )
 
 router = DefaultRouter()
 router.register(r'requests', FeatureRequestViewSet)
 router.register(r'users', UserManagementViewSet)
+router.register(r'teams', TeamViewSet, basename='team')
+router.register(r'team-invitations', MyTeamInvitationViewSet, basename='team-invitation')
 
 urlpatterns = [
     path('auth/register/', RegisterView.as_view(), name='auth_register'),

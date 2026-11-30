@@ -1,11 +1,12 @@
 from django.urls import reverse
 from rest_framework.test import APITestCase
 from rest_framework import status
-from .models import CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity
+from .models import CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity, Team, TeamInvitation
 from django.core import mail
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+from django.core.cache import cache
 
 
 class AuthAndFeatureRequestTests(APITestCase):
@@ -278,6 +279,7 @@ class AuthAndFeatureRequestTests(APITestCase):
 class PasswordResetTests(APITestCase):
 
     def setUp(self):
+        cache.clear()
         self.user = CustomUser.objects.create_user(
             email='cliente@roadly.com', full_name='Carla Matos', password='PasswordForte123!'
         )
@@ -313,3 +315,183 @@ class PasswordResetTests(APITestCase):
         data['password'] = 'OutraPassword123!'
         response2 = self.client.post(self.confirm_url, data, format='json')
         self.assertEqual(response2.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pedidos_em_excesso_sao_bloqueados(self):
+        for _ in range(5):
+            self.client.post(self.request_url, {'email': 'cliente@roadly.com'}, format='json')
+        response = self.client.post(self.request_url, {'email': 'cliente@roadly.com'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+#P12
+class TeamWorkspaceTests(APITestCase):
+
+    def setUp(self):
+        self.scrum_master = CustomUser.objects.create_user(
+            email='sm@roadly.com', full_name='Sara Mendes', role='scrum_master', password='PasswordForte123!'
+        )
+        self.developer = CustomUser.objects.create_user(
+            email='dev@roadly.com', full_name='Diogo Ferreira', role='developer', password='PasswordForte123!'
+        )
+        self.other_developer = CustomUser.objects.create_user(
+            email='dev2@roadly.com', full_name='Ines Tavares', role='developer', password='PasswordForte123!'
+        )
+        self.customer = CustomUser.objects.create_user(
+            email='cliente2@roadly.com', full_name='Carla Matos', role='customer', password='PasswordForte123!'
+        )
+        self.other_scrum_master = CustomUser.objects.create_user(
+            email='sm2@roadly.com', full_name='Rui Pereira', role='scrum_master', password='PasswordForte123!'
+        )
+        self.list_url = reverse('team-list')
+
+    def test_scrum_master_cria_equipa_e_fica_membro(self):
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.post(self.list_url, {'name': 'Team A'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn(self.scrum_master, Team.objects.get(name='Team A').members.all())
+
+    def test_developer_nao_pode_criar_equipa(self):
+        self.client.force_authenticate(self.developer)
+        response = self.client.post(self.list_url, {'name': 'Team B'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_membro_ve_equipa_e_envia_mensagem(self):
+        team = Team.objects.create(name='Team A')
+        team.members.add(self.developer)
+        self.client.force_authenticate(self.developer)
+
+        response = self.client.get(self.list_url)
+        self.assertEqual(len(response.data), 1)
+
+        messages_url = reverse('team-messages', args=[team.id])
+        response = self.client.post(messages_url, {'content': 'Olá equipa'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(self.client.get(messages_url).data), 1)
+
+    def test_nao_membro_nao_ve_equipa(self):
+        team = Team.objects.create(name='Team A')
+        team.members.add(self.developer)
+        self.client.force_authenticate(self.other_developer)
+        response = self.client.get(reverse('team-detail', args=[team.id]))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def _invite(self, team, email):
+        team.members.add(self.scrum_master)
+        self.client.force_authenticate(self.scrum_master)
+        return self.client.post(reverse('team-invitations', args=[team.id]), {'email': email}, format='json')
+
+    def test_convite_fica_pendente_ate_ser_aceite(self):
+        team = Team.objects.create(name='Team A')
+        team.members.add(self.scrum_master)
+
+        response = self._invite(team, 'dev@roadly.com')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertNotIn(self.developer, team.members.all())
+
+        self.client.force_authenticate(self.developer)
+        invitation_id = response.data['id']
+        response = self.client.post(reverse('team-invitation-accept', args=[invitation_id]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn(self.developer, team.members.all())
+
+    def test_convite_recusado_nao_entra_na_equipa(self):
+        team = Team.objects.create(name='Team A')
+        response = self._invite(team, 'dev@roadly.com')
+
+        self.client.force_authenticate(self.developer)
+        self.client.post(reverse('team-invitation-decline', args=[response.data['id']]))
+        self.assertNotIn(self.developer, team.members.all())
+        self.assertEqual(TeamInvitation.objects.get().status, 'declined')
+
+    def test_cliente_nao_pode_ser_convidado(self):
+        team = Team.objects.create(name='Team A')
+        response = self._invite(team, 'cliente2@roadly.com')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_outra_pessoa_nao_pode_aceitar_convite_alheio(self):
+        team = Team.objects.create(name='Team A')
+        response = self._invite(team, 'dev@roadly.com')
+
+        self.client.force_authenticate(self.other_developer)
+        response = self.client.post(reverse('team-invitation-accept', args=[response.data['id']]))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_ultimo_membro_nao_pode_sair(self):
+        team = Team.objects.create(name='Team A')
+        team.members.add(self.scrum_master)
+        self.client.force_authenticate(self.scrum_master)
+        url = reverse('team-remove-member', args=[team.id, self.scrum_master.id])
+        response = self.client.delete(url)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_developer_pode_sair_mas_nao_remover_outros(self):
+        team = Team.objects.create(name='Team A')
+        team.members.add(self.scrum_master, self.developer, self.other_developer)
+        self.client.force_authenticate(self.developer)
+
+        response = self.client.delete(reverse('team-remove-member', args=[team.id, self.other_developer.id]))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        response = self.client.delete(reverse('team-remove-member', args=[team.id, self.developer.id]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn(self.developer, team.members.all())
+
+    def test_scrum_master_fora_da_equipa_nao_a_ve(self):
+        team = Team.objects.create(name='Team A')
+        team.members.add(self.developer)
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.get(reverse('team-detail', args=[team.id]))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_scrum_master_nao_remove_o_dono(self):
+        team = Team.objects.create(name='Team A', created_by=self.scrum_master)
+        team.members.add(self.scrum_master, self.other_scrum_master)
+        self.client.force_authenticate(self.other_scrum_master)
+        response = self.client.delete(reverse('team-remove-member', args=[team.id, self.scrum_master.id]))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_dono_remove_outro_scrum_master(self):
+        team = Team.objects.create(name='Team A', created_by=self.scrum_master)
+        team.members.add(self.scrum_master, self.other_scrum_master)
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.delete(reverse('team-remove-member', args=[team.id, self.other_scrum_master.id]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_dono_nao_sai_sem_passar_a_posse(self):
+        team = Team.objects.create(name='Team A', created_by=self.scrum_master)
+        team.members.add(self.scrum_master, self.other_scrum_master, self.developer)
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.delete(reverse('team-remove-member', args=[team.id, self.scrum_master.id]))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_dono_passa_a_posse_a_um_developer_e_depois_sai(self):
+        team = Team.objects.create(name='Team A', created_by=self.scrum_master)
+        team.members.add(self.scrum_master, self.developer)
+        self.client.force_authenticate(self.scrum_master)
+
+        response = self.client.post(
+            reverse('team-transfer-ownership', args=[team.id]), {'user_id': self.developer.id}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        team.refresh_from_db()
+        self.assertEqual(team.created_by, self.developer)
+
+        response = self.client.delete(reverse('team-remove-member', args=[team.id, self.scrum_master.id]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_developer_dono_pode_convidar(self):
+        team = Team.objects.create(name='Team A', created_by=self.developer)
+        team.members.add(self.developer)
+        self.client.force_authenticate(self.developer)
+        response = self.client.post(
+            reverse('team-invitations', args=[team.id]), {'email': 'dev2@roadly.com'}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_quem_nao_e_dono_nao_passa_a_posse(self):
+        team = Team.objects.create(name='Team A', created_by=self.scrum_master)
+        team.members.add(self.scrum_master, self.other_scrum_master)
+        self.client.force_authenticate(self.other_scrum_master)
+        response = self.client.post(
+            reverse('team-transfer-ownership', args=[team.id]), {'user_id': self.other_scrum_master.id}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
