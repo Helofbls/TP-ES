@@ -1,4 +1,6 @@
+import os
 from django.conf import settings
+from django.http import FileResponse
 from rest_framework import generics, viewsets, permissions, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -12,6 +14,12 @@ from .models import (
     FeatureRequestActivity,
     Team,
     TeamInvitation,
+    TeamActivity,
+    TeamFile,
+    Release,
+    Milestone,
+    UserStory,
+    AcceptanceCriterion,
 )
 from .serializers import (
     RegisterSerializer,
@@ -25,7 +33,15 @@ from .serializers import (
     TeamSerializer,
     TeamMessageSerializer,
     TeamInvitationSerializer,
+    TeamActivitySerializer,
+    TeamFileSerializer,
+    ReleaseSerializer,
+    MilestoneSerializer,
+    UserStorySerializer,
+    RoadmapFeatureSerializer,
+    ROADMAP_FEATURE_STATUSES,
 )
+from .story_suggestions import suggest_stories
 
 #--------------------------- P3 ------------------------------
 from django.contrib.auth.tokens import default_token_generator
@@ -85,9 +101,10 @@ class IsAuthorOrAdminOrStatusManager(permissions.BasePermission):
         if is_owner_or_admin:
             return True
 
-        # Membros internos da equipa só podem fazer PATCH exclusivamente ao campo 'status'
+        # Membros internos da equipa só podem fazer PATCH ao 'status' e à equipa atribuída
         if request.method == 'PATCH' and is_team_or_admin(request.user):
-            return set(request.data.keys()) == {'status'}
+            keys = set(request.data.keys())
+            return bool(keys) and keys <= {'status', 'assigned_team'}
 
         return False
 
@@ -188,11 +205,21 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        if 'status' in serializer.validated_data and not is_team_or_admin(self.request.user):
-            serializer.validated_data.pop('status')
+        if not is_team_or_admin(self.request.user):
+            serializer.validated_data.pop('status', None)
+            serializer.validated_data.pop('assigned_team', None)
 
         old_status = serializer.instance.status
+        old_team_id = serializer.instance.assigned_team_id
         instance = serializer.save()
+
+        if instance.assigned_team_id != old_team_id:
+            team_name = instance.assigned_team.name if instance.assigned_team else 'no team'
+            FeatureRequestActivity.objects.create(
+                feature_request=instance,
+                actor=self.request.user,
+                description=f"Assigned to {team_name} by {self.request.user.full_name}"
+            )
 
         if instance.status != old_status:
             FeatureRequestActivity.objects.create(
@@ -351,6 +378,9 @@ class PasswordResetConfirmView(generics.GenericAPIView):
         return Response({'detail': 'Palavra-passe alterada com sucesso.'})
 
 #--------------------------- P12 ------------------------------
+MAX_TEAM_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+
 def is_admin_user(user):
     return bool(user.is_staff or user.is_superuser)
 
@@ -368,6 +398,10 @@ def team_rank(team, user):
     if user.role == 'scrum_master':
         return 1
     return 0
+
+
+def log_team_activity(team, actor, description):
+    TeamActivity.objects.create(team=team, actor=actor, description=description)
 
 
 class TeamViewSet(viewsets.ModelViewSet):
@@ -392,6 +426,10 @@ class TeamViewSet(viewsets.ModelViewSet):
         if not (is_member and (user.role == 'scrum_master' or is_owner)):
             raise PermissionDenied('Só o dono, um Scrum Master da equipa ou um administrador pode fazer isto.')
 
+    def _require_member(self, team, message):
+        if not team.members.filter(id=self.request.user.id).exists():
+            raise PermissionDenied(message)
+
     def _transfer_ownership(self, team, leaving_member):
         # Usado quando um admin remove o dono: a equipa passa para outro Scrum Master (ou fica sem dono)
         successor = (
@@ -408,6 +446,7 @@ class TeamViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('Só o Scrum Master ou um administrador pode criar equipas.')
         team = serializer.save(created_by=self.request.user)
         team.members.add(self.request.user)
+        log_team_activity(team, self.request.user, f'Team created by {self.request.user.full_name}.')
 
     def perform_update(self, serializer):
         self._require_manager(serializer.instance)
@@ -438,6 +477,7 @@ class TeamViewSet(viewsets.ModelViewSet):
                     {'detail': 'És o dono desta equipa. Passa a posse a outro membro antes de saíres.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+            description = f'{member.full_name} left the team.'
         else:
             # Remover outra pessoa: só quem gere, e só quem está abaixo de nós
             self._require_manager(team)
@@ -448,8 +488,10 @@ class TeamViewSet(viewsets.ModelViewSet):
                 )
             if team.created_by_id == member.id:
                 self._transfer_ownership(team, member)
+            description = f'{request.user.full_name} removed {member.full_name}.'
 
         team.members.remove(member)
+        log_team_activity(team, request.user, description)
         return Response(TeamSerializer(team).data)
 
     @action(detail=True, methods=['post'], url_path='transfer-ownership')
@@ -468,6 +510,7 @@ class TeamViewSet(viewsets.ModelViewSet):
 
         team.created_by = new_owner
         team.save(update_fields=['created_by'])
+        log_team_activity(team, request.user, f'{request.user.full_name} made {new_owner.full_name} the owner.')
         return Response(TeamSerializer(team).data)
 
     @action(detail=True, methods=['get', 'post'])
@@ -478,16 +521,81 @@ class TeamViewSet(viewsets.ModelViewSet):
             serializer = TeamMessageSerializer(team.messages.select_related('author'), many=True)
             return Response(serializer.data)
 
-        if not team.members.filter(id=request.user.id).exists():
-            return Response(
-                {'detail': 'Só os membros da equipa podem enviar mensagens.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+        self._require_member(team, 'Só os membros da equipa podem enviar mensagens.')
 
         serializer = TeamMessageSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save(team=team, author=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['get'])
+    def choices(self, request):
+        # Todas as equipas (só id e nome), para atribuir pedidos a uma equipa
+        if not is_team_or_admin(request.user):
+            raise PermissionDenied('Só a equipa do produto pode atribuir pedidos a equipas.')
+        return Response(list(Team.objects.order_by('name').values('id', 'name')))
+
+    @action(detail=True, methods=['get'], url_path='assigned-requests')
+    def assigned_requests(self, request, pk=None):
+        team = self.get_object()
+        return Response(RoadmapFeatureSerializer(team.assigned_requests.order_by('-created_at'), many=True).data)
+
+    @action(detail=True, methods=['get'])
+    def activity(self, request, pk=None):
+        team = self.get_object()
+        activities = team.activities.select_related('actor')[:50]  # as 50 mais recentes
+        return Response(TeamActivitySerializer(activities, many=True).data)
+
+    @action(detail=True, methods=['get', 'post'])
+    def files(self, request, pk=None):
+        team = self.get_object()
+
+        if request.method == 'GET':
+            return Response(TeamFileSerializer(team.files.select_related('uploaded_by'), many=True).data)
+
+        self._require_member(team, 'Só os membros da equipa podem partilhar ficheiros.')
+
+        upload = request.FILES.get('file')
+        if not upload:
+            return Response({'detail': 'Escolhe um ficheiro para enviar.'}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > MAX_TEAM_FILE_SIZE:
+            return Response({'detail': 'O ficheiro não pode ter mais de 10 MB.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Só o nome, sem pastas que alguém tente meter no nome do ficheiro
+        name = os.path.basename(upload.name)[:255]
+        team_file = TeamFile.objects.create(
+            team=team, uploaded_by=request.user, file=upload, name=name, size=upload.size
+        )
+        log_team_activity(team, request.user, f'{request.user.full_name} uploaded {name}.')
+        return Response(TeamFileSerializer(team_file).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get'], url_path=r'files/(?P<file_id>[^/.]+)/download')
+    def download_file(self, request, pk=None, file_id=None):
+        team = self.get_object()  # quem não vê a equipa recebe 404 aqui
+
+        team_file = team.files.filter(id=file_id).first()
+        if not team_file:
+            return Response({'detail': 'Ficheiro não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+
+        return FileResponse(team_file.file.open('rb'), as_attachment=True, filename=team_file.name)
+
+    @action(detail=True, methods=['delete'], url_path=r'files/(?P<file_id>[^/.]+)')
+    def delete_file(self, request, pk=None, file_id=None):
+        team = self.get_object()
+
+        team_file = team.files.filter(id=file_id).first()
+        if not team_file:
+            return Response({'detail': 'Ficheiro não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Cada um apaga os seus; os ficheiros dos outros só quem gere a equipa
+        if team_file.uploaded_by_id != request.user.id:
+            self._require_manager(team)
+
+        name = team_file.name
+        team_file.file.delete(save=False)  # apaga o ficheiro do disco
+        team_file.delete()                 # e o registo da base de dados
+        log_team_activity(team, request.user, f'{request.user.full_name} deleted {name}.')
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get', 'post'])
     def invitations(self, request, pk=None):
@@ -516,6 +624,7 @@ class TeamViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Já existe um convite pendente para essa pessoa.'}, status=status.HTTP_400_BAD_REQUEST)
 
         invitation = TeamInvitation.objects.create(team=team, invited_user=invited, invited_by=request.user)
+        log_team_activity(team, request.user, f'{request.user.full_name} invited {invited.full_name}.')
 
         link = f"{settings.FRONTEND_URL}/#team"
         send_mail(
@@ -536,14 +645,19 @@ class TeamViewSet(viewsets.ModelViewSet):
         team = self.get_object()
         self._require_manager(team)
 
-        invitation = team.invitations.filter(id=invitation_id, status='pending').first()
+        invitation = team.invitations.filter(id=invitation_id, status='pending').select_related('invited_user').first()
         if not invitation:
             return Response({'detail': 'Convite não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
 
         invitation.status = 'cancelled'
         invitation.responded_at = timezone.now()
         invitation.save(update_fields=['status', 'responded_at'])
+        log_team_activity(
+            team, request.user,
+            f'{request.user.full_name} cancelled the invitation to {invitation.invited_user.full_name}.'
+        )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class MyTeamInvitationViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = TeamInvitationSerializer
@@ -559,12 +673,16 @@ class MyTeamInvitationViewSet(viewsets.ReadOnlyModelViewSet):
 
     def _respond(self, new_status):
         invitation = self.get_object()
+        user = self.request.user
         with transaction.atomic():
             invitation.status = new_status
             invitation.responded_at = timezone.now()
             invitation.save(update_fields=['status', 'responded_at'])
             if new_status == 'accepted':
                 invitation.team.members.add(invitation.invited_user)
+                log_team_activity(invitation.team, user, f'{user.full_name} joined the team.')
+            else:
+                log_team_activity(invitation.team, user, f'{user.full_name} declined the invitation.')
         return invitation
 
     @action(detail=True, methods=['post'])
@@ -576,3 +694,143 @@ class MyTeamInvitationViewSet(viewsets.ReadOnlyModelViewSet):
     def decline(self, request, pk=None):
         self._respond('declined')
         return Response({'detail': 'Convite recusado.'})
+
+#--------------------------- P10 ------------------------------
+class IsProductOwnerOrReadOnly(permissions.BasePermission):
+    message = 'Só o Product Owner ou um administrador pode planear releases e milestones.'
+
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return is_admin_user(request.user) or request.user.role == 'product_owner'
+
+
+class ReleaseViewSet(viewsets.ModelViewSet):
+    serializer_class = ReleaseSerializer
+    permission_classes = [IsProductOwnerOrReadOnly]
+
+    def get_queryset(self):
+        queryset = Release.objects.select_related('team').prefetch_related('features')
+        # Filtro opcional por equipa: /api/releases/?team=<id>
+        team_id = self.request.query_params.get('team')
+        if team_id:
+            queryset = queryset.filter(team_id=team_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class MilestoneViewSet(viewsets.ModelViewSet):
+    serializer_class = MilestoneSerializer
+    permission_classes = [IsProductOwnerOrReadOnly]
+
+    def get_queryset(self):
+        return Milestone.objects.select_related('release').prefetch_related('features')
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+#--------------------------- P11 ------------------------------
+STORY_MANAGER_ROLES = ['product_owner', 'scrum_master']
+
+
+def can_manage_stories(user):
+    return is_admin_user(user) or user.role in STORY_MANAGER_ROLES
+
+
+class IsProductTeam(permissions.BasePermission):
+    message = 'As user stories só estão disponíveis para a equipa do produto.'
+
+    def has_permission(self, request, view):
+        return is_team_or_admin(request.user)
+
+
+class UserStoryViewSet(viewsets.ModelViewSet):
+    serializer_class = UserStorySerializer
+    permission_classes = [permissions.IsAuthenticated, IsProductTeam]
+
+    def get_queryset(self):
+        queryset = (
+            UserStory.objects
+            .select_related('feature_request', 'created_by')
+            .prefetch_related('criteria', 'feature_request__releases')
+        )
+        # Filtro por pedido: /api/user-stories/?request=<id>
+        request_id = self.request.query_params.get('request')
+        if request_id:
+            queryset = queryset.filter(feature_request_id=request_id)
+        return queryset
+
+    def _require_manager(self):
+        if not can_manage_stories(self.request.user):
+            raise PermissionDenied('Só o Product Owner, o Scrum Master ou um administrador pode fazer isto.')
+
+    def perform_create(self, serializer):
+        self._require_manager()
+        serializer.save(created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        # Os developers só podem mudar o estado da story
+        if not can_manage_stories(self.request.user) and set(self.request.data.keys()) - {'status'}:
+            raise PermissionDenied('Só podes mudar o estado da user story.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._require_manager()
+        instance.delete()
+
+    @action(detail=False, methods=['post'])
+    def suggest(self, request):
+        self._require_manager()
+
+        feature_request = FeatureRequest.objects.filter(
+            id=request.data.get('request'), status__in=ROADMAP_FEATURE_STATUSES
+        ).first()
+        if not feature_request:
+            return Response(
+                {'detail': 'Escolhe um pedido aprovado, planeado, em curso ou concluído.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Não repete sugestões que o pedido já tem
+        existing_goals = {goal.lower() for goal in feature_request.user_stories.values_list('goal', flat=True)}
+        created = []
+        with transaction.atomic():
+            for suggestion in suggest_stories(feature_request):
+                if suggestion['goal'].lower() in existing_goals:
+                    continue
+                story = UserStory.objects.create(
+                    feature_request=feature_request,
+                    role=suggestion['role'],
+                    goal=suggestion['goal'],
+                    benefit=suggestion['benefit'],
+                    is_suggested=True,
+                    created_by=request.user,
+                )
+                for order, text in enumerate(suggestion['criteria']):
+                    AcceptanceCriterion.objects.create(story=story, text=text, order=order)
+                created.append(story)
+
+        if not created:
+            return Response(
+                {'detail': 'As sugestões para este pedido já foram criadas.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        return Response(UserStorySerializer(created, many=True).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['patch'], url_path=r'criteria/(?P<criterion_id>[^/.]+)')
+    def update_criterion(self, request, pk=None, criterion_id=None):
+        # Qualquer pessoa da equipa pode marcar um critério como cumprido
+        story = self.get_object()
+        criterion = story.criteria.filter(id=criterion_id).first()
+        if not criterion:
+            return Response({'detail': 'Critério não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+        if 'is_met' not in request.data:
+            return Response({'detail': 'Indica se o critério está cumprido.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        criterion.is_met = request.data['is_met'] in (True, 'true', 'True', 1, '1')
+        criterion.save(update_fields=['is_met'])
+        return Response(UserStorySerializer(story).data)

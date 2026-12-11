@@ -98,6 +98,15 @@ class FeatureRequest(models.Model):
         blank=True
     )
 
+    # P12: equipa responsável pelo pedido ('Team' está definido mais abaixo no ficheiro)
+    assigned_team = models.ForeignKey(
+        'Team',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_requests'
+    )
+
     def __str__(self):
         return self.title
 
@@ -229,3 +238,166 @@ class TeamInvitation(models.Model):
 
     def __str__(self):
         return f"{self.invited_user.full_name} -> {self.team.name} ({self.status})"
+
+class TeamActivity(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='activities')
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='team_activities'
+    )
+    description = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.description
+
+
+def team_file_path(instance, filename):
+    # Cada equipa tem a sua pasta: media/team_files/team_<id>/<ficheiro>
+    return f'team_files/team_{instance.team_id}/{filename}'
+
+
+class TeamFile(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='files')
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='team_files'
+    )
+    file = models.FileField(upload_to=team_file_path, max_length=255)
+    name = models.CharField(max_length=255)
+    size = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.name
+
+#--------------------------- P10 ------------------------------
+class Release(models.Model):
+    STATUS_CHOICES = [
+        ('planned', 'Planned'),
+        ('in_progress', 'In progress'),
+        ('released', 'Released'),
+    ]
+
+    name = models.CharField(max_length=80)
+    version = models.CharField(max_length=20, unique=True)
+    description = models.TextField(blank=True)
+    team = models.ForeignKey(
+        Team,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='releases'
+    )
+    start_date = models.DateField()
+    target_date = models.DateField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='planned')
+    features = models.ManyToManyField(FeatureRequest, related_name='releases', blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_releases'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['target_date']
+
+    def __str__(self):
+        return f"{self.name} ({self.version})"
+
+
+class Milestone(models.Model):
+    title = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    target_date = models.DateField()
+    release = models.ForeignKey(
+        Release,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='milestones'
+    )
+    features = models.ManyToManyField(FeatureRequest, related_name='milestones', blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_milestones'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['target_date']
+
+    def __str__(self):
+        return self.title
+
+#--------------------------- P11 ------------------------------
+class UserStory(models.Model):
+    STATUS_CHOICES = [
+        ('todo', 'To do'),
+        ('in_progress', 'In progress'),
+        ('done', 'Done'),
+    ]
+    # Pontos na escala de Fibonacci, a mais usada em Scrum
+    POINT_CHOICES = [(n, str(n)) for n in (1, 2, 3, 5, 8, 13, 21)]
+
+    feature_request = models.ForeignKey(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='user_stories'
+    )
+    role = models.CharField(max_length=100)               # As a …
+    goal = models.CharField(max_length=255)               # I want …
+    benefit = models.CharField(max_length=255, blank=True)  # So that …
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='todo')
+    story_points = models.PositiveSmallIntegerField(choices=POINT_CHOICES, null=True, blank=True)
+    is_suggested = models.BooleanField(default=False)  # criada pela sugestão automática
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_user_stories'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    @property
+    def code(self):
+        return f"US-{self.id}"
+
+    def __str__(self):
+        return f"{self.code}: As a {self.role}, I want {self.goal}"
+
+
+class AcceptanceCriterion(models.Model):
+    story = models.ForeignKey(UserStory, on_delete=models.CASCADE, related_name='criteria')
+    text = models.CharField(max_length=300)
+    is_met = models.BooleanField(default=False)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ['order', 'id']
+
+    def __str__(self):
+        return self.text

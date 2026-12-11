@@ -79,14 +79,30 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
               </a>
             </li>
             <li>
-              <a href="#" className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => onNavigate('roadmap')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === 'roadmap'
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
                 <GitBranch size={18} /> Roadmap
-              </a>
+              </button>
             </li>
             <li>
-              <a href="#" className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => onNavigate('stories')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === 'stories'
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
                 <FileText size={18} /> User Stories
-              </a>
+              </button>
             </li>
             <li>
                 <button
