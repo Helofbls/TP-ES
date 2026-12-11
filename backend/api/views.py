@@ -20,6 +20,7 @@ from .models import (
     Milestone,
     UserStory,
     AcceptanceCriterion,
+    Sprint,
 )
 from .serializers import (
     RegisterSerializer,
@@ -40,6 +41,7 @@ from .serializers import (
     UserStorySerializer,
     RoadmapFeatureSerializer,
     ROADMAP_FEATURE_STATUSES,
+    SprintSerializer,
 )
 from .story_suggestions import suggest_stories
 
@@ -755,13 +757,17 @@ class UserStoryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = (
             UserStory.objects
-            .select_related('feature_request', 'created_by')
+            .select_related('feature_request', 'created_by', 'sprint')
             .prefetch_related('criteria', 'feature_request__releases')
         )
         # Filtro por pedido: /api/user-stories/?request=<id>
         request_id = self.request.query_params.get('request')
         if request_id:
             queryset = queryset.filter(feature_request_id=request_id)
+        # P9: stories dos pedidos atribuídos a uma equipa: /api/user-stories/?team=<id>
+        team_id = self.request.query_params.get('team')
+        if team_id:
+            queryset = queryset.filter(feature_request__assigned_team_id=team_id)
         return queryset
 
     def _require_manager(self):
@@ -776,6 +782,10 @@ class UserStoryViewSet(viewsets.ModelViewSet):
         # Os developers só podem mudar o estado da story
         if not can_manage_stories(self.request.user) and set(self.request.data.keys()) - {'status'}:
             raise PermissionDenied('Só podes mudar o estado da user story.')
+        # P9: para pôr a story numa sprint é preciso poder planear essa equipa
+        sprint = serializer.validated_data.get('sprint')
+        if sprint and not can_manage_sprints(sprint.team, self.request.user):
+            raise PermissionDenied('Só quem planeia as sprints desta equipa pode mover stories para elas.')
         serializer.save()
 
     def perform_destroy(self, instance):
@@ -834,3 +844,49 @@ class UserStoryViewSet(viewsets.ModelViewSet):
         criterion.is_met = request.data['is_met'] in (True, 'true', 'True', 1, '1')
         criterion.save(update_fields=['is_met'])
         return Response(UserStorySerializer(story).data)
+
+
+#--------------------------- P9 ------------------------------
+def can_manage_sprints(team, user):
+    """Planear sprints: admin, ou membro da equipa que seja Scrum Master, Product Owner ou dono."""
+    if is_admin_user(user):
+        return True
+    if not team.members.filter(id=user.id).exists():
+        return False
+    return user.role in STORY_MANAGER_ROLES or team.created_by_id == user.id
+
+
+class SprintViewSet(viewsets.ModelViewSet):
+    serializer_class = SprintSerializer
+    permission_classes = [permissions.IsAuthenticated, IsProductTeam]
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = Sprint.objects.select_related('team').prefetch_related('stories')
+        if not is_admin_user(user):
+            queryset = queryset.filter(team__members=user)
+        # Filtro por equipa: /api/sprints/?team=<id>
+        team_id = self.request.query_params.get('team')
+        if team_id:
+            queryset = queryset.filter(team_id=team_id)
+        return queryset
+
+    def _require_manager(self, team):
+        if not can_manage_sprints(team, self.request.user):
+            raise PermissionDenied('Só o Scrum Master, o Product Owner ou o dono da equipa pode planear sprints.')
+
+    def perform_create(self, serializer):
+        self._require_manager(serializer.validated_data['team'])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self._require_manager(serializer.instance.team)
+        new_team = serializer.validated_data.get('team')
+        if new_team and new_team != serializer.instance.team:
+            self._require_manager(new_team)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        # As stories da sprint voltam ao backlog (sprint passa a vazio)
+        self._require_manager(instance.team)
+        instance.delete()

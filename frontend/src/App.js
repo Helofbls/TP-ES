@@ -16,10 +16,11 @@ import TeamWorkspacePage from './components/team/TeamWorkspacePage';
 import RoadmapPage from './components/roadmap/RoadmapPage';
 //P11
 import UserStoriesPage from './components/stories/UserStoriesPage';
+import BacklogPage from './components/backlog/BacklogPage';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
-const PAGES = ['requests', 'team', 'roadmap', 'stories', 'admin'];
+const PAGES = ['requests', 'team', 'backlog', 'roadmap', 'stories', 'admin'];
 
 const getPageFromHash = () => {
   const page = window.location.hash.replace('#', '');
@@ -106,6 +107,8 @@ const AppContent = () => {
         <AdminUsersPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />
+      ) : activePage === 'backlog' ? (
+        <BacklogPage />
       ) : activePage === 'roadmap' ? (
         <RoadmapPage />
       ) : activePage === 'stories' ? (
