@@ -1,7 +1,16 @@
+import shutil
+from datetime import timedelta
+import tempfile
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
-from .models import CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity, Team, TeamInvitation
+from .models import (
+    CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity,
+    Team, TeamInvitation, Release, UserStory, AcceptanceCriterion,
+)
 from django.core import mail
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes
@@ -494,4 +503,351 @@ class TeamWorkspaceTests(APITestCase):
         response = self.client.post(
             reverse('team-transfer-ownership', args=[team.id]), {'user_id': self.other_scrum_master.id}, format='json'
         )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+# Os testes guardam os ficheiros numa pasta temporária, que é apagada no fim
+TEST_MEDIA_ROOT = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=TEST_MEDIA_ROOT)
+class TeamFilesAndActivityTests(APITestCase):
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(TEST_MEDIA_ROOT, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.owner = CustomUser.objects.create_user(
+            email='owner@roadly.com', full_name='Sara Mendes', role='scrum_master', password='PasswordForte123!'
+        )
+        self.developer = CustomUser.objects.create_user(
+            email='dev3@roadly.com', full_name='Diogo Ferreira', role='developer', password='PasswordForte123!'
+        )
+        self.outsider = CustomUser.objects.create_user(
+            email='dev4@roadly.com', full_name='Ines Tavares', role='developer', password='PasswordForte123!'
+        )
+        self.team = Team.objects.create(name='Team A', created_by=self.owner)
+        self.team.members.add(self.owner, self.developer)
+        self.files_url = reverse('team-files', args=[self.team.id])
+
+    def _upload(self, user, content=b'hello', name='notes.txt'):
+        self.client.force_authenticate(user)
+        return self.client.post(self.files_url, {'file': SimpleUploadedFile(name, content)}, format='multipart')
+
+    def test_membro_envia_e_descarrega_ficheiro(self):
+        response = self._upload(self.developer)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        download_url = reverse('team-download-file', args=[self.team.id, response.data['id']])
+        response = self.client.get(download_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(b''.join(response.streaming_content), b'hello')
+
+    def test_quem_nao_e_membro_nao_descarrega(self):
+        response = self._upload(self.developer)
+        download_url = reverse('team-download-file', args=[self.team.id, response.data['id']])
+
+        self.client.force_authenticate(self.outsider)
+        response = self.client.get(download_url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_ficheiro_grande_e_recusado(self):
+        response = self._upload(self.developer, content=b'x' * (10 * 1024 * 1024 + 1))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_developer_nao_apaga_ficheiro_de_outro(self):
+        response = self._upload(self.owner)
+        delete_url = reverse('team-delete-file', args=[self.team.id, response.data['id']])
+
+        self.client.force_authenticate(self.developer)
+        response = self.client.delete(delete_url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_atividade_regista_acoes(self):
+        self._upload(self.developer)
+        self.client.force_authenticate(self.owner)
+        self.client.post(
+            reverse('team-transfer-ownership', args=[self.team.id]), {'user_id': self.developer.id}, format='json'
+        )
+
+        response = self.client.get(reverse('team-activity', args=[self.team.id]))
+        descriptions = [item['description'] for item in response.data]
+        self.assertIn('Diogo Ferreira uploaded notes.txt.', descriptions)
+        self.assertIn('Sara Mendes made Diogo Ferreira the owner.', descriptions)
+
+class RoadmapTests(APITestCase):
+
+    def setUp(self):
+        self.product_owner = CustomUser.objects.create_user(
+            email='po@roadly.com', full_name='Maria Santos', role='product_owner', password='PasswordForte123!'
+        )
+        self.developer = CustomUser.objects.create_user(
+            email='dev5@roadly.com', full_name='Rui Costa', role='developer', password='PasswordForte123!'
+        )
+        self.customer = CustomUser.objects.create_user(
+            email='cliente5@roadly.com', full_name='Ana Lopes', role='customer', password='PasswordForte123!'
+        )
+        self.today = timezone.localdate()
+        self.approved = FeatureRequest.objects.create(
+            title='Export reports to PDF', description='x', status='approved', author=self.customer
+        )
+        self.completed = FeatureRequest.objects.create(
+            title='Dark mode', description='x', status='completed', author=self.customer
+        )
+        self.new_request = FeatureRequest.objects.create(
+            title='Slack integration', description='x', status='new', author=self.customer
+        )
+        self.releases_url = reverse('release-list')
+        self.milestones_url = reverse('milestone-list')
+
+    def _release_data(self, **overrides):
+        data = {
+            'name': 'Spring release',
+            'version': '1.2.0',
+            'start_date': str(self.today),
+            'target_date': str(self.today + timedelta(days=30)),
+            'feature_ids': [self.approved.id, self.completed.id],
+        }
+        data.update(overrides)
+        return data
+
+    def test_po_cria_release_com_progresso(self):
+        self.client.force_authenticate(self.product_owner)
+        response = self.client.post(self.releases_url, self._release_data(), format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(response.data['features']), 2)
+        self.assertEqual(response.data['progress'], 50)
+        self.assertEqual(response.data['health'], 'on_track')
+
+    def test_developer_nao_cria_release(self):
+        self.client.force_authenticate(self.developer)
+        response = self.client.post(self.releases_url, self._release_data(), format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_cliente_ve_o_roadmap(self):
+        Release.objects.create(
+            name='Spring release', version='1.2.0',
+            start_date=self.today, target_date=self.today + timedelta(days=30)
+        )
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(self.releases_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+
+    def test_data_prevista_no_passado_e_recusada(self):
+        self.client.force_authenticate(self.product_owner)
+        data = self._release_data(
+            start_date=str(self.today - timedelta(days=10)),
+            target_date=str(self.today - timedelta(days=1)),
+        )
+        response = self.client.post(self.releases_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_data_prevista_antes_do_inicio_e_recusada(self):
+        self.client.force_authenticate(self.product_owner)
+        data = self._release_data(
+            start_date=str(self.today + timedelta(days=10)),
+            target_date=str(self.today + timedelta(days=5)),
+        )
+        response = self.client.post(self.releases_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pedido_novo_nao_entra_no_roadmap(self):
+        self.client.force_authenticate(self.product_owner)
+        response = self.client.post(
+            self.releases_url, self._release_data(feature_ids=[self.new_request.id]), format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pedido_so_pode_estar_numa_release(self):
+        self.client.force_authenticate(self.product_owner)
+        self.client.post(self.releases_url, self._release_data(feature_ids=[self.approved.id]), format='json')
+        response = self.client.post(
+            self.releases_url,
+            self._release_data(version='1.3.0', feature_ids=[self.approved.id]),
+            format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_release_fora_de_prazo_fica_atrasada(self):
+        release = Release.objects.create(
+            name='Old release', version='1.0.0',
+            start_date=self.today - timedelta(days=30), target_date=self.today - timedelta(days=1)
+        )
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(reverse('release-detail', args=[release.id]))
+        self.assertEqual(response.data['health'], 'late')
+
+    def test_release_sem_pedidos_nao_fica_em_risco(self):
+        release = Release.objects.create(
+            name='Empty release', version='2.0.0',
+            start_date=self.today - timedelta(days=20), target_date=self.today + timedelta(days=2)
+        )
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(reverse('release-detail', args=[release.id]))
+        self.assertEqual(response.data['health'], 'no_features')
+
+    def test_po_cria_milestone(self):
+        self.client.force_authenticate(self.product_owner)
+        data = {
+            'title': 'Beta launch',
+            'target_date': str(self.today + timedelta(days=20)),
+            'feature_ids': [self.approved.id],
+        }
+        response = self.client.post(self.milestones_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['features'][0]['title'], 'Export reports to PDF')
+
+class UserStoryTests(APITestCase):
+
+    def setUp(self):
+        self.product_owner = CustomUser.objects.create_user(
+            email='po2@roadly.com', full_name='Maria Santos', role='product_owner', password='PasswordForte123!'
+        )
+        self.developer = CustomUser.objects.create_user(
+            email='dev6@roadly.com', full_name='Rui Costa', role='developer', password='PasswordForte123!'
+        )
+        self.customer = CustomUser.objects.create_user(
+            email='cliente6@roadly.com', full_name='Ana Lopes', role='customer', password='PasswordForte123!'
+        )
+        self.approved = FeatureRequest.objects.create(
+            title='Export reports to PDF',
+            description='Allow managers to export any report. Charts must be included.',
+            category='reporting', status='approved', author=self.customer
+        )
+        self.new_request = FeatureRequest.objects.create(
+            title='Slack integration', description='x', status='new', author=self.customer
+        )
+        self.list_url = reverse('user-story-list')
+
+    def _story(self, **overrides):
+        data = dict(feature_request=self.approved, role='manager', goal='to export a report as PDF')
+        data.update(overrides)
+        return UserStory.objects.create(**data)
+
+    def test_po_cria_story_com_criterios(self):
+        self.client.force_authenticate(self.product_owner)
+        data = {
+            'feature_request': self.approved.id,
+            'role': 'manager',
+            'goal': 'to export a report as PDF',
+            'benefit': 'I can share it',
+            'story_points': 5,
+            'criteria': [{'text': 'Given a report, when I export, then a PDF downloads.'}, {'text': 'Charts appear.'}],
+        }
+        response = self.client.post(self.list_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['code'].startswith('US-'))
+        self.assertEqual(len(response.data['criteria']), 2)
+
+    def test_cliente_nao_ve_stories(self):
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_developer_so_muda_o_estado(self):
+        story = self._story()
+        self.client.force_authenticate(self.developer)
+        url = reverse('user-story-detail', args=[story.id])
+
+        response = self.client.patch(url, {'status': 'done'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        response = self.client.patch(url, {'goal': 'outra coisa'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_developer_marca_criterio_como_cumprido(self):
+        story = self._story()
+        criterion = AcceptanceCriterion.objects.create(story=story, text='Given ... then ...')
+        self.client.force_authenticate(self.developer)
+        url = reverse('user-story-update-criterion', args=[story.id, criterion.id])
+        response = self.client.patch(url, {'is_met': True}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        criterion.refresh_from_db()
+        self.assertTrue(criterion.is_met)
+
+    def test_story_para_pedido_nao_aprovado_e_recusada(self):
+        self.client.force_authenticate(self.product_owner)
+        data = {'feature_request': self.new_request.id, 'role': 'user', 'goal': 'to chat'}
+        response = self.client.post(self.list_url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_sugestao_cria_rascunhos_sem_repetir(self):
+        self.client.force_authenticate(self.product_owner)
+        url = reverse('user-story-suggest')
+
+        response = self.client.post(url, {'request': self.approved.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertGreaterEqual(len(response.data), 2)
+        self.assertTrue(all(story['is_suggested'] for story in response.data))
+        self.assertTrue(all(story['criteria'] for story in response.data))
+        self.assertEqual(response.data[0]['goal'], 'to export reports to PDF')
+
+        response = self.client.post(url, {'request': self.approved.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_developer_nao_pede_sugestoes(self):
+        self.client.force_authenticate(self.developer)
+        response = self.client.post(reverse('user-story-suggest'), {'request': self.approved.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_editar_criterios_substitui_a_lista(self):
+        story = self._story()
+        first = AcceptanceCriterion.objects.create(story=story, text='Primeiro', order=0)
+        AcceptanceCriterion.objects.create(story=story, text='Segundo', order=1)
+
+        self.client.force_authenticate(self.product_owner)
+        url = reverse('user-story-detail', args=[story.id])
+        data = {'criteria': [{'id': first.id, 'text': 'Primeiro (editado)', 'is_met': True}]}
+        response = self.client.patch(url, data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(story.criteria.count(), 1)
+        self.assertEqual(story.criteria.first().text, 'Primeiro (editado)')
+
+    def test_filtro_por_pedido(self):
+        other = FeatureRequest.objects.create(
+            title='Dark mode', description='x', status='approved', author=self.customer
+        )
+        self._story()
+        self._story(feature_request=other, goal='a dark theme')
+        self.client.force_authenticate(self.developer)
+        response = self.client.get(self.list_url, {'request': other.id})
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['goal'], 'a dark theme')
+
+class AssignedTeamTests(APITestCase):
+
+    def setUp(self):
+        self.developer = CustomUser.objects.create_user(
+            email='dev7@roadly.com', full_name='Rui Costa', role='developer', password='PasswordForte123!'
+        )
+        self.customer = CustomUser.objects.create_user(
+            email='cliente7@roadly.com', full_name='Ana Lopes', role='customer', password='PasswordForte123!'
+        )
+        self.team = Team.objects.create(name='Team A')
+        self.team.members.add(self.developer)
+        self.feature = FeatureRequest.objects.create(
+            title='Dark mode', description='x', status='approved', author=self.customer
+        )
+        self.detail_url = reverse('featurerequest-detail', args=[self.feature.id])
+
+    def test_equipa_atribui_pedido_e_aparece_no_workspace(self):
+        self.client.force_authenticate(self.developer)
+        response = self.client.patch(self.detail_url, {'assigned_team': self.team.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['assigned_team_name'], 'Team A')
+
+        response = self.client.get(reverse('team-assigned-requests', args=[self.team.id]))
+        self.assertEqual([item['title'] for item in response.data], ['Dark mode'])
+
+    def test_autor_cliente_nao_atribui_equipa(self):
+        self.client.force_authenticate(self.customer)
+        self.client.patch(self.detail_url, {'assigned_team': self.team.id}, format='json')
+        self.feature.refresh_from_db()
+        self.assertIsNone(self.feature.assigned_team)
+
+    def test_cliente_nao_ve_lista_de_equipas(self):
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(reverse('team-choices'))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

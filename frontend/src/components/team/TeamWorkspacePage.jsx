@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AtSign, Check, Mail, Plus, RefreshCw, Send, X } from 'lucide-react';
+import { AtSign, Check, Download, Mail, Paperclip, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -9,6 +9,13 @@ const API_BASE_URL = 'http://localhost:8000/api';
 const API_TEAMS_URL = `${API_BASE_URL}/teams/`;
 const API_MY_INVITATIONS_URL = `${API_BASE_URL}/team-invitations/`;
 const REFRESH_INTERVAL_MS = 15000; // atualização automática a cada 15 segundos
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // igual ao limite do backend
+
+const TABS = [
+  { id: 'discussion', label: 'Discussion' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'files', label: 'Files' },
+];
 
 const CONFIRM_TEXT = {
   leave: 'Leave this team?',
@@ -37,6 +44,12 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const toList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
+const formatSize = (bytes) => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 export default function TeamWorkspacePage() {
   const { token, user } = useAuth();
   // Criar equipas depende da função da conta
@@ -60,6 +73,12 @@ export default function TeamWorkspacePage() {
   const [sending, setSending] = useState(false);
   // Confirmação pendente: { memberId, type: 'leave' | 'remove' | 'transfer' }
   const [confirm, setConfirm] = useState(null);
+  const [activeTab, setActiveTab] = useState('discussion');
+  const [activities, setActivities] = useState([]);
+  const [files, setFiles] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [confirmFileId, setConfirmFileId] = useState(null);
+  const [assignedRequests, setAssignedRequests] = useState([]);
 
   // ---- Valores calculados a partir da equipa escolhida ----
   const selectedTeam = teams.find((team) => team.id === selectedTeamId) || null;
@@ -156,14 +175,60 @@ export default function TeamWorkspacePage() {
     [apiFetch]
   );
 
+  const loadActivity = useCallback(
+    async (teamId) => {
+      try {
+        setActivities(toList(await apiFetch(`${API_TEAMS_URL}${teamId}/activity/`)));
+      } catch {
+        setActivities([]);
+      }
+    },
+    [apiFetch]
+  );
+
+  const loadFiles = useCallback(
+    async (teamId) => {
+      try {
+        setFiles(toList(await apiFetch(`${API_TEAMS_URL}${teamId}/files/`)));
+      } catch {
+        setFiles([]);
+      }
+    },
+    [apiFetch]
+  );
+
+  const loadAssignedRequests = useCallback(
+    async (teamId) => {
+      try {
+        setAssignedRequests(toList(await apiFetch(`${API_TEAMS_URL}${teamId}/assigned-requests/`)));
+      } catch {
+        setAssignedRequests([]);
+      }
+    },
+    [apiFetch]
+  );
+
   const refreshAll = useCallback(() => {
     loadTeams({ silent: true });
     loadMyInvitations();
     if (selectedTeamId) {
       loadMessages(selectedTeamId);
+      loadActivity(selectedTeamId);
+      loadFiles(selectedTeamId);
+      loadAssignedRequests(selectedTeamId);
       if (canManageTeam) loadTeamInvitations(selectedTeamId);
     }
-  }, [selectedTeamId, canManageTeam, loadTeams, loadMyInvitations, loadMessages, loadTeamInvitations]);
+  }, [
+    loadAssignedRequests,
+    selectedTeamId,
+    canManageTeam,
+    loadTeams,
+    loadMyInvitations,
+    loadMessages,
+    loadActivity,
+    loadFiles,
+    loadTeamInvitations,
+  ]);
 
   // Primeiro carregamento
   useEffect(() => {
@@ -175,12 +240,19 @@ export default function TeamWorkspacePage() {
   // Sempre que muda a equipa escolhida
   useEffect(() => {
     setConfirm(null);
+    setConfirmFileId(null);
     if (!selectedTeamId) {
       setMessages([]);
+      setActivities([]);
+      setFiles([]);
+      setAssignedRequests([]);
       return;
     }
     loadMessages(selectedTeamId);
-  }, [selectedTeamId, loadMessages]);
+    loadActivity(selectedTeamId);
+    loadFiles(selectedTeamId);
+    loadAssignedRequests(selectedTeamId);
+  }, [selectedTeamId, loadMessages, loadActivity, loadFiles, loadAssignedRequests]);
 
   // Convites pendentes da equipa: só para quem a gere
   useEffect(() => {
@@ -336,6 +408,76 @@ export default function TeamWorkspacePage() {
       setNotice(`${member.full_name} is now the owner.`);
     } catch (err) {
       setConfirm(null);
+      setError(err.message);
+    }
+  };
+
+  // Enviar um ficheiro (multipart: não se usa o apiFetch, que manda JSON)
+  const handleUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // permite voltar a escolher o mesmo ficheiro
+    if (!file || !selectedTeam) return;
+    if (file.size > MAX_FILE_SIZE) {
+      setError('O ficheiro não pode ter mais de 10 MB.');
+      return;
+    }
+    setUploading(true);
+    setError('');
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      // Sem Content-Type: o browser escreve-o sozinho, com o "boundary" do multipart
+      const response = await fetch(`${API_TEAMS_URL}${selectedTeam.id}/files/`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.detail || 'Não foi possível enviar o ficheiro.');
+      setFiles((prev) => [data, ...prev]);
+      setNotice(`${data.name} uploaded.`);
+      loadActivity(selectedTeam.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Descarregar: pede o ficheiro com o token e entrega-o ao browser como download
+  const handleDownload = async (file) => {
+    if (!selectedTeam) return;
+    setError('');
+    try {
+      const response = await fetch(`${API_TEAMS_URL}${selectedTeam.id}/files/${file.id}/download/`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error('Não foi possível descarregar o ficheiro.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleDeleteFile = async (file) => {
+    if (!selectedTeam) return;
+    setError('');
+    try {
+      await apiFetch(`${API_TEAMS_URL}${selectedTeam.id}/files/${file.id}/`, { method: 'DELETE' });
+      setConfirmFileId(null);
+      setFiles((prev) => prev.filter((f) => f.id !== file.id));
+      setNotice(`${file.name} deleted.`);
+      loadActivity(selectedTeam.id);
+    } catch (err) {
+      setConfirmFileId(null);
       setError(err.message);
     }
   };
@@ -511,13 +653,33 @@ export default function TeamWorkspacePage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* Discussão */}
           <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-6 flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">Discussion</h2>
-              <Button type="button" variant="ghost" onClick={refreshAll} className="text-slate-500">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200">
+              <h2 className="sr-only">{TABS.find((tab) => tab.id === activeTab).label}</h2>
+              <div className="flex items-center gap-5" role="tablist">
+                {TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`pb-3 -mb-px text-sm font-medium border-b-2 transition-colors ${
+                      activeTab === tab.id
+                        ? 'border-blue-600 text-slate-900'
+                        : 'border-transparent text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    {tab.id === 'files' ? `Files (${files.length})` : tab.label}
+                  </button>
+                ))}
+              </div>
+              <Button type="button" variant="ghost" onClick={refreshAll} className="text-slate-500 mb-2">
                 <RefreshCw /> Refresh
               </Button>
             </div>
 
+            {activeTab === 'discussion' && (
+            <>
             <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-100">
               {messages.length === 0 ? (
                 <p className="py-8 text-center text-sm text-slate-500">
@@ -590,8 +752,106 @@ export default function TeamWorkspacePage() {
                 Only team members can post messages.
               </p>
             )}
+            </>
+            )}
+
+            {/* Atividade da equipa */}
+            {activeTab === 'activity' && (
+              <ul className="max-h-[480px] overflow-y-auto divide-y divide-slate-100">
+                {activities.length === 0 ? (
+                  <li className="py-8 text-center text-sm text-slate-500">No activity yet.</li>
+                ) : (
+                  activities.map((item) => (
+                    <li key={item.id} className="py-2.5 flex items-start justify-between gap-3 text-sm">
+                      <span className="text-slate-700">{item.description}</span>
+                      <span className="text-xs text-slate-400 shrink-0">{formatTime(item.created_at)}</span>
+                    </li>
+                  ))
+                )}
+              </ul>
+            )}
+
+            {/* Ficheiros partilhados */}
+            {activeTab === 'files' && (
+              <div className="space-y-4">
+                {isMember && (
+                  <label className="flex items-center justify-center gap-2 h-20 border-2 border-dashed border-slate-200 rounded-lg text-sm text-slate-500 hover:border-blue-300 hover:text-blue-700 cursor-pointer">
+                    <Paperclip size={16} />
+                    {uploading ? 'Uploading…' : 'Choose a file to share (max. 10 MB)'}
+                    <input
+                      type="file"
+                      className="sr-only"
+                      onChange={handleUpload}
+                      disabled={uploading}
+                      aria-label="Upload file"
+                    />
+                  </label>
+                )}
+
+                {files.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-slate-500">No files shared yet.</p>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {files.map((file) => {
+                      const canDelete = file.uploaded_by === user?.id || canManageTeam;
+                      return (
+                        <li key={file.id} className="py-2.5 flex items-center gap-3">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-slate-900 truncate">{file.name}</p>
+                            <p className="text-xs text-slate-500">
+                              {formatSize(file.size)} · {file.uploaded_by_name || 'Unknown'} · {formatTime(file.created_at)}
+                            </p>
+                          </div>
+                          {confirmFileId === file.id ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-xs text-slate-600">Delete file?</span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteFile(file)}
+                                className="px-2 py-1 rounded text-xs font-medium text-white bg-red-600 hover:bg-red-700"
+                              >
+                                Yes
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmFileId(null)}
+                                className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-100"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleDownload(file)}
+                                aria-label={`Download ${file.name}`}
+                                className="p-1.5 rounded text-slate-500 hover:text-blue-700 hover:bg-blue-50"
+                              >
+                                <Download size={16} />
+                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmFileId(file.id)}
+                                  aria-label={`Delete ${file.name}`}
+                                  className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
           </section>
 
+          <div className="space-y-6">
           {/* Membros */}
           <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between">
@@ -735,6 +995,29 @@ export default function TeamWorkspacePage() {
               </div>
             )}
           </section>
+
+          {/* Pedidos atribuídos a esta equipa (no detalhe do pedido, campo "Assigned team") */}
+          <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-slate-900">Assigned requests</h2>
+              <span className="text-xs text-slate-500">{assignedRequests.length}</span>
+            </div>
+            {assignedRequests.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                No requests assigned yet. Assign them in the request details ("Assigned team").
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {assignedRequests.map((item) => (
+                  <li key={item.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+                    <span className="text-slate-800 truncate">{item.title}</span>
+                    <span className="text-xs text-slate-500 shrink-0">{item.status_label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          </div>
         </div>
       )}
     </div>

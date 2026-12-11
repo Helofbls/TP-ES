@@ -12,10 +12,14 @@ import ForgotPassword from './components/auth/ForgotPassword';
 import ResetPassword from './components/auth/ResetPassword';
 //P12
 import TeamWorkspacePage from './components/team/TeamWorkspacePage';
+//P10
+import RoadmapPage from './components/roadmap/RoadmapPage';
+//P11
+import UserStoriesPage from './components/stories/UserStoriesPage';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
-const PAGES = ['requests', 'team', 'admin'];
+const PAGES = ['requests', 'team', 'roadmap', 'stories', 'admin'];
 
 const getPageFromHash = () => {
   const page = window.location.hash.replace('#', '');
@@ -102,6 +106,10 @@ const AppContent = () => {
         <AdminUsersPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />
+      ) : activePage === 'roadmap' ? (
+        <RoadmapPage />
+      ) : activePage === 'stories' ? (
+        <UserStoriesPage />
       ) : requestSubView === 'create' ? (
         <FeatureRequestForm
           onBack={() => setRequestSubView('list')}
