@@ -369,6 +369,14 @@ class UserStory(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='todo')
     story_points = models.PositiveSmallIntegerField(choices=POINT_CHOICES, null=True, blank=True)
     is_suggested = models.BooleanField(default=False)  # criada pela sugestão automática
+    # P9: sprint onde a story está; vazio = está no product backlog
+    sprint = models.ForeignKey(
+        'Sprint',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='stories'
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -401,3 +409,20 @@ class AcceptanceCriterion(models.Model):
 
     def __str__(self):
         return self.text
+
+
+#--------------------------- P9 ------------------------------
+class Sprint(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='sprints')
+    name = models.CharField(max_length=80)
+    goal = models.CharField(max_length=255, blank=True)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    capacity_points = models.PositiveSmallIntegerField(default=30)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['start_date']
+
+    def __str__(self):
+        return f"{self.name} ({self.team.name})"

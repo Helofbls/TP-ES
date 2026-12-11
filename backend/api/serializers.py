@@ -16,6 +16,7 @@ from .models import (
     Milestone,
     UserStory,
     AcceptanceCriterion,
+    Sprint,
 )
 
 #--------------------------- P3 ------------------------------
@@ -398,13 +399,15 @@ class UserStorySerializer(serializers.ModelSerializer):
     feature_request_title = serializers.ReadOnlyField(source='feature_request.title')
     release = serializers.SerializerMethodField()
     created_by_name = serializers.ReadOnlyField(source='created_by.full_name')
+    sprint_name = serializers.ReadOnlyField(source='sprint.name')
+    team = serializers.ReadOnlyField(source='feature_request.assigned_team_id')
 
     class Meta:
         model = UserStory
         fields = [
             'id', 'code', 'feature_request', 'feature_request_title', 'role', 'goal', 'benefit',
             'status', 'status_label', 'story_points', 'is_suggested', 'criteria', 'release',
-            'created_by_name', 'created_at', 'updated_at',
+            'sprint', 'sprint_name', 'team', 'created_by_name', 'created_at', 'updated_at',
         ]
         read_only_fields = ['is_suggested', 'created_at', 'updated_at']
 
@@ -423,6 +426,12 @@ class UserStorySerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError({field: 'Este campo é obrigatório.'})
         if 'benefit' in attrs:
             attrs['benefit'] = attrs['benefit'].strip()
+
+        # P9: a story só entra numa sprint da equipa a que o pedido foi atribuído
+        sprint = attrs.get('sprint', getattr(self.instance, 'sprint', None))
+        feature_request = attrs.get('feature_request', getattr(self.instance, 'feature_request', None))
+        if sprint and feature_request and feature_request.assigned_team_id != sprint.team_id:
+            raise serializers.ValidationError({'sprint': 'O pedido desta story não está atribuído à equipa desta sprint.'})
         return attrs
 
     def _save_criteria(self, story, criteria_data):
@@ -456,3 +465,37 @@ class UserStorySerializer(serializers.ModelSerializer):
         if criteria_data is not None:
             self._save_criteria(instance, criteria_data)
         return instance
+
+
+#--------------------------- P9 ------------------------------
+class SprintSerializer(serializers.ModelSerializer):
+    team_name = serializers.ReadOnlyField(source='team.name')
+    committed_points = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Sprint
+        fields = [
+            'id', 'team', 'team_name', 'name', 'goal', 'start_date', 'end_date',
+            'capacity_points', 'committed_points', 'status', 'created_at',
+        ]
+        read_only_fields = ['created_at']
+
+    def get_committed_points(self, obj):
+        return sum(story.story_points or 0 for story in obj.stories.all())
+
+    def get_status(self, obj):
+        # O estado sai das datas: não há nada para atualizar à mão
+        today = timezone.localdate()
+        if today < obj.start_date:
+            return 'planned'
+        if today > obj.end_date:
+            return 'closed'
+        return 'active'
+
+    def validate(self, attrs):
+        start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
+        end = attrs.get('end_date', getattr(self.instance, 'end_date', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({'end_date': 'A data de fim tem de ser igual ou posterior à de início.'})
+        return attrs

@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 from rest_framework import status
 from .models import (
     CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity,
-    Team, TeamInvitation, Release, UserStory, AcceptanceCriterion,
+    Team, TeamInvitation, Release, UserStory, AcceptanceCriterion, Sprint,
 )
 from django.core import mail
 from django.contrib.auth.tokens import default_token_generator
@@ -850,4 +850,107 @@ class AssignedTeamTests(APITestCase):
     def test_cliente_nao_ve_lista_de_equipas(self):
         self.client.force_authenticate(self.customer)
         response = self.client.get(reverse('team-choices'))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class SprintTests(APITestCase):
+
+    def setUp(self):
+        self.scrum_master = CustomUser.objects.create_user(
+            email='sm9@roadly.com', full_name='Sofia Reis', role='scrum_master', password='PasswordForte123!'
+        )
+        self.developer = CustomUser.objects.create_user(
+            email='dev9@roadly.com', full_name='Rui Costa', role='developer', password='PasswordForte123!'
+        )
+        self.customer = CustomUser.objects.create_user(
+            email='cliente9@roadly.com', full_name='Ana Lopes', role='customer', password='PasswordForte123!'
+        )
+        self.team = Team.objects.create(name='Team A', created_by=self.scrum_master)
+        self.team.members.add(self.scrum_master, self.developer)
+        self.other_team = Team.objects.create(name='Team B')
+        self.other_team.members.add(self.scrum_master)
+
+        self.feature = FeatureRequest.objects.create(
+            title='Dark mode', description='x', status='approved', author=self.customer, assigned_team=self.team
+        )
+        self.story = UserStory.objects.create(
+            feature_request=self.feature, role='user', goal='to use dark mode', story_points=5
+        )
+        today = timezone.localdate()
+        self.sprint = Sprint.objects.create(
+            team=self.team, name='Sprint 1', start_date=today, end_date=today + timedelta(days=13)
+        )
+        self.list_url = reverse('sprint-list')
+        self.story_url = reverse('user-story-detail', args=[self.story.id])
+
+    def test_scrum_master_cria_sprint(self):
+        self.client.force_authenticate(self.scrum_master)
+        today = timezone.localdate()
+        response = self.client.post(self.list_url, {
+            'team': self.team.id, 'name': 'Sprint 2',
+            'start_date': today + timedelta(days=14), 'end_date': today + timedelta(days=27),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['status'], 'planned')
+
+    def test_developer_nao_cria_sprint(self):
+        self.client.force_authenticate(self.developer)
+        today = timezone.localdate()
+        response = self.client.post(self.list_url, {
+            'team': self.team.id, 'name': 'Sprint 2', 'start_date': today, 'end_date': today,
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_fim_antes_do_inicio_e_rejeitado(self):
+        self.client.force_authenticate(self.scrum_master)
+        today = timezone.localdate()
+        response = self.client.post(self.list_url, {
+            'team': self.team.id, 'name': 'Sprint 2', 'start_date': today, 'end_date': today - timedelta(days=1),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_mover_story_para_sprint_conta_pontos(self):
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.patch(self.story_url, {'sprint': self.sprint.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['sprint_name'], 'Sprint 1')
+
+        response = self.client.get(reverse('sprint-detail', args=[self.sprint.id]))
+        self.assertEqual(response.data['committed_points'], 5)
+        self.assertEqual(response.data['status'], 'active')
+
+    def test_story_nao_entra_em_sprint_de_outra_equipa(self):
+        other_sprint = Sprint.objects.create(
+            team=self.other_team, name='Sprint X', start_date=self.sprint.start_date, end_date=self.sprint.end_date
+        )
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.patch(self.story_url, {'sprint': other_sprint.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_developer_nao_move_story_mas_muda_estado(self):
+        self.client.force_authenticate(self.developer)
+        response = self.client.patch(self.story_url, {'sprint': self.sprint.id}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.patch(self.story_url, {'status': 'in_progress'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_apagar_sprint_devolve_stories_ao_backlog(self):
+        self.story.sprint = self.sprint
+        self.story.save()
+        self.client.force_authenticate(self.scrum_master)
+        response = self.client.delete(reverse('sprint-detail', args=[self.sprint.id]))
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.story.refresh_from_db()
+        self.assertIsNone(self.story.sprint)
+
+    def test_filtro_de_stories_por_equipa(self):
+        self.client.force_authenticate(self.developer)
+        response = self.client.get(reverse('user-story-list'), {'team': self.team.id})
+        self.assertEqual([item['id'] for item in response.data], [self.story.id])
+        response = self.client.get(reverse('user-story-list'), {'team': self.other_team.id})
+        self.assertEqual(response.data, [])
+
+    def test_cliente_nao_ve_sprints(self):
+        self.client.force_authenticate(self.customer)
+        response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

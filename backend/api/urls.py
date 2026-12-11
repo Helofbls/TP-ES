@@ -15,6 +15,7 @@ from .views import (
     ReleaseViewSet,
     MilestoneViewSet,
     UserStoryViewSet,
+    SprintViewSet,
 )
 
 router = DefaultRouter()
@@ -25,6 +26,7 @@ router.register(r'team-invitations', MyTeamInvitationViewSet, basename='team-inv
 router.register(r'releases', ReleaseViewSet, basename='release')
 router.register(r'milestones', MilestoneViewSet, basename='milestone')
 router.register(r'user-stories', UserStoryViewSet, basename='user-story')
+router.register(r'sprints', SprintViewSet, basename='sprint')
 
 urlpatterns = [
     path('auth/register/', RegisterView.as_view(), name='auth_register'),
