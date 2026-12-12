@@ -17,10 +17,11 @@ import RoadmapPage from './components/roadmap/RoadmapPage';
 //P11
 import UserStoriesPage from './components/stories/UserStoriesPage';
 import BacklogPage from './components/backlog/BacklogPage';
+import DashboardPage from './components/dashboard/DashboardPage';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
-const PAGES = ['requests', 'team', 'backlog', 'roadmap', 'stories', 'admin'];
+const PAGES = ['dashboard', 'requests', 'team', 'backlog', 'roadmap', 'stories', 'admin'];
 
 const getPageFromHash = () => {
   const page = window.location.hash.replace('#', '');
@@ -102,9 +103,18 @@ const AppContent = () => {
   };
 
   return (
-    <Layout activePage={activePage} onNavigate={handleNavigate}>
+    <Layout
+      activePage={activePage}
+      onNavigate={handleNavigate}
+      onNewRequest={() => {
+        handleNavigate('requests');
+        setRequestSubView('create');
+      }}
+    >
             {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
+      ) : activePage === 'dashboard' ? (
+        <DashboardPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />
       ) : activePage === 'backlog' ? (

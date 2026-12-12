@@ -18,6 +18,8 @@ from .views import (
     SprintViewSet,
 )
 
+from .dashboard import DashboardView
+
 router = DefaultRouter()
 router.register(r'requests', FeatureRequestViewSet)
 router.register(r'users', UserManagementViewSet)
@@ -37,6 +39,8 @@ urlpatterns = [
     # P3
     path('auth/password-reset/', PasswordResetRequestView.as_view(), name='auth_password_reset'),
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth_password_reset_confirm'),
+
+    path('dashboard/', DashboardView.as_view(), name='dashboard'),
 
     path('', include(router.urls)),
 ]
