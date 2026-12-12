@@ -13,6 +13,7 @@ import {
   AlignLeft,
   TrendingUp,
   GitBranch,
+  FolderGit2,
   LogOut,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -127,12 +128,30 @@ export default function Layout({
               </a>
             </li>
             <li>
-              <a
-                href="#"
-                className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100"
+              <button
+                type="button"
+                onClick={() => onNavigate("backlog")}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === "backlog"
+                    ? "bg-blue-50 text-blue-700"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
               >
                 <List size={18} /> Backlog
-              </a>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => onNavigate("roadmap")}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === "roadmap"
+                    ? "bg-blue-50 text-blue-700"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <GitBranch size={18} /> Roadmap
+              </button>
             </li>
             <li>
               <button
@@ -144,16 +163,21 @@ export default function Layout({
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
-                <GitBranch size={18} /> Roadmap
+                <FolderGit2 size={18} /> Releases
               </button>
             </li>
             <li>
-              <a
-                href="#"
-                className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100"
+              <button
+                type="button"
+                onClick={() => onNavigate("stories")}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === "stories"
+                    ? "bg-blue-50 text-blue-700"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
               >
                 <FileText size={18} /> User Stories
-              </a>
+              </button>
             </li>
             <li>
               <button

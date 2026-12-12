@@ -173,8 +173,8 @@ describe('Testes do Ecrã FeatureRequestDetail', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Post reply/i }));
 
-    expect(await screen.findByText(/Obrigada pela confirmação!/i)).toBeInTheDocument();
-    expect(screen.getByText('Comments (3)')).toBeInTheDocument();
+    expect(await screen.findByText('Comments (3)')).toBeInTheDocument();
+    expect(screen.getByText(/Obrigada pela confirmação!/i, { selector: 'p' })).toBeInTheDocument();
   });
 
   test('Cenário 4: Apaga comentário quando can_delete é verdadeiro', async () => {

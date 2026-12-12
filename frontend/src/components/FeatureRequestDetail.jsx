@@ -14,6 +14,7 @@ import {
 
 const API_REQUESTS_URL = 'http://localhost:8000/api/requests/';
 const API_MENTIONS_URL = 'http://localhost:8000/api/users/mentions/';
+const API_TEAM_CHOICES_URL = 'http://localhost:8000/api/teams/choices/';
 
 const STATUS_STYLES = {
   new: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -58,6 +59,7 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
   const [postingComment, setPostingComment] = useState(false);
   const [voting, setVoting] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [teamOptions, setTeamOptions] = useState([]);
 
   // Estado para subcomentários (resposta inline debaixo do comentário)
   const [replyingTo, setReplyingTo] = useState(null); // { commentId, authorName }
@@ -107,6 +109,16 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
   useEffect(() => {
     loadAllData();
   }, [loadAllData]);
+
+  // Equipas para o campo "Assigned team" (só a equipa interna as pode escolher)
+  const canChangeStatus = Boolean(requestData?.can_change_status);
+  useEffect(() => {
+    if (!token || !canChangeStatus) return;
+    fetch(API_TEAM_CHOICES_URL, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setTeamOptions(Array.isArray(data) ? data : []))
+      .catch(() => setTeamOptions([]));
+  }, [token, canChangeStatus]);
 
   const totalCommentsCount = useMemo(() => {
     return comments.reduce((acc, c) => acc + 1 + (c.replies ? c.replies.length : 0), 0);
@@ -280,6 +292,31 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
         if (activityRes.ok) {
           setActivities(await activityRes.json());
         }
+      }
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleTeamChange = async (value) => {
+    const teamId = value === 'unassigned' ? null : Number(value);
+    if (updatingStatus || !requestData || teamId === (requestData.assigned_team ?? null)) return;
+    setUpdatingStatus(true);
+    try {
+      const res = await fetch(`${API_REQUESTS_URL}${requestId}/`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ assigned_team: teamId }),
+      });
+      if (res.ok) {
+        setRequestData(await res.json());
+        const activityRes = await fetch(`${API_REQUESTS_URL}${requestId}/activity/`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (activityRes.ok) setActivities(await activityRes.json());
       }
     } finally {
       setUpdatingStatus(false);
@@ -936,17 +973,28 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
                 </span>
               </div>
 
-              {/* ASSIGNED TEAM (PLACEHOLDER) */}
+              {/* ASSIGNED TEAM (P12) */}
               <div className="py-3 flex items-center justify-between gap-3">
                 <span className="text-slate-500">Assigned team</span>
-                <Select disabled value="unassigned">
-                  <SelectTrigger className="w-[155px] h-9 bg-slate-50 border-slate-200 text-slate-500 text-sm">
-                    <SelectValue placeholder="Unassigned" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned">Unassigned</SelectItem>
-                  </SelectContent>
-                </Select>
+                {requestData.can_change_status ? (
+                  <Select
+                    value={requestData.assigned_team ? String(requestData.assigned_team) : 'unassigned'}
+                    onValueChange={handleTeamChange}
+                    disabled={updatingStatus}
+                  >
+                    <SelectTrigger className="w-[155px] h-9 bg-white border-slate-200 text-sm">
+                      <SelectValue placeholder="Unassigned" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-slate-200 shadow-lg z-50">
+                      <SelectItem value="unassigned">Unassigned</SelectItem>
+                      {teamOptions.map((team) => (
+                        <SelectItem key={team.id} value={String(team.id)}>{team.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <span className="text-slate-700">{requestData.assigned_team_name || 'Unassigned'}</span>
+                )}
               </div>
 
               {/* TARGET RELEASE (PLACEHOLDER) */}

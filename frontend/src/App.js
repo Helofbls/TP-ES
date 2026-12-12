@@ -10,16 +10,19 @@ import Register from './components/auth/Register';
 //P3
 import ForgotPassword from './components/auth/ForgotPassword';
 import ResetPassword from './components/auth/ResetPassword';
+//P10
+import RoadmapPage from './components/roadmap/RoadmapPage';
+//P11
+import UserStoriesPage from './components/stories/UserStoriesPage';
+import BacklogPage from './components/backlog/BacklogPage';
 //P12
 import TeamWorkspacePage from './components/team/TeamWorkspacePage';
 //P16
 import ReleaseForms from './components/roadmap/ReleaseForms';
 
-
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
-const PAGES = ['requests', 'team', 'admin', 'releases'];
-
+const PAGES = ['requests', 'team', 'backlog', 'roadmap', 'stories', 'releases', 'admin'];
 
 const getPageFromHash = () => {
   const page = window.location.hash.replace('#', '');
@@ -102,12 +105,18 @@ const AppContent = () => {
 
   return (
     <Layout activePage={activePage} onNavigate={handleNavigate}>
-            {activePage === 'admin' && user.is_admin ? (
+      {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />
       ) : activePage === 'releases' ? (
         <ReleaseForms />
+      ) : activePage === 'backlog' ? (
+        <BacklogPage />
+      ) : activePage === 'roadmap' ? (
+        <RoadmapPage />
+      ) : activePage === 'stories' ? (
+        <UserStoriesPage />
       ) : requestSubView === 'create' ? (
         <FeatureRequestForm
           onBack={() => setRequestSubView('list')}
