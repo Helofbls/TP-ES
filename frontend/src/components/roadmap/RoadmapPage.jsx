@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Flag, ListOrdered, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CalendarDays, Flag, GitBranch, ListOrdered, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
+import DependenciesView from './DependenciesView';
 
 const API_BASE_URL = 'http://localhost:8000/api';
 const API_RELEASES_URL = `${API_BASE_URL}/releases/`;
@@ -189,7 +190,7 @@ export default function RoadmapPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [view, setView] = useState('timeline');
+  const [view, setView] = useState('dependencies'); // 'dependencies' | 'timeline' | 'list'
   const [scale, setScale] = useState('months');
   const [teamFilter, setTeamFilter] = useState('all');
   const [selected, setSelected] = useState(null); // { type: 'release' | 'milestone', id }
@@ -419,11 +420,56 @@ export default function RoadmapPage() {
     }
   };
 
+  const renderViewSwitcher = () => (
+    <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5" role="group" aria-label="View">
+      <button
+        type="button"
+        onClick={() => setView('dependencies')}
+        aria-pressed={view === 'dependencies'}
+        className={`px-3 py-1.5 rounded text-sm font-medium flex items-center gap-1.5 ${
+          view === 'dependencies' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+        }`}
+      >
+        <GitBranch size={14} /> Dependencies
+      </button>
+      <button
+        type="button"
+        onClick={() => setView('timeline')}
+        aria-pressed={view === 'timeline'}
+        className={`px-3 py-1.5 rounded text-sm font-medium flex items-center gap-1.5 ${
+          view === 'timeline' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+        }`}
+      >
+        <CalendarDays size={14} /> Timeline
+      </button>
+      <button
+        type="button"
+        onClick={() => setView('list')}
+        aria-pressed={view === 'list'}
+        className={`px-3 py-1.5 rounded text-sm font-medium flex items-center gap-1.5 ${
+          view === 'list' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+        }`}
+      >
+        <ListOrdered size={14} /> Release list
+      </button>
+    </div>
+  );
+
+  // ---- Vista UC-DEV-03: Grafo de Dependências ----
+  if (view === 'dependencies') {
+    return (
+      <div className="space-y-5">
+        <div className="max-w-6xl mx-auto flex justify-end">{renderViewSwitcher()}</div>
+        <DependenciesView />
+      </div>
+    );
+  }
+
   if (loading) {
     return <div className="text-sm text-slate-500">A carregar roadmap...</div>;
   }
 
-  // ---- Partes do ecrã ----
+  // ---- Partes do ecrã (Releases & Milestones) ----
   const renderDeleteActions = (type, item) =>
     confirmDelete ? (
       <div className="flex items-center gap-2">
@@ -942,28 +988,7 @@ export default function RoadmapPage() {
       {/* Vista, filtro e legenda */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5" role="group" aria-label="View">
-            <button
-              type="button"
-              onClick={() => setView('timeline')}
-              aria-pressed={view === 'timeline'}
-              className={`px-3 py-1.5 rounded text-sm font-medium flex items-center gap-1.5 ${
-                view === 'timeline' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <CalendarDays size={14} /> Timeline
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('list')}
-              aria-pressed={view === 'list'}
-              className={`px-3 py-1.5 rounded text-sm font-medium flex items-center gap-1.5 ${
-                view === 'list' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              <ListOrdered size={14} /> Release list
-            </button>
-          </div>
+          {renderViewSwitcher()}
           {view === 'timeline' && (
             <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5" role="group" aria-label="Scale">
               {Object.entries(SCALES).map(([key, option]) => (

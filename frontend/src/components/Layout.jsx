@@ -50,10 +50,19 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
         {/* Links de Navegação */}
         <nav className="flex-1 overflow-y-auto py-4">
           <ul className="space-y-1 px-3">
+
             <li>
-              <a href="#" className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === 'dashboard'
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
                 <LayoutGrid size={18} /> Dashboard
-              </a>
+              </button>
             </li>
             <li>
              <button
@@ -130,10 +139,18 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
                 <BellRing size={18} /> Notifications
               </a>
             </li>
-            <li>
-              <a href="#" className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100">
+          <li>
+              <button
+                type="button"
+                onClick={() => onNavigate('my-work')}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === 'my-work'
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
                 <CheckSquare size={18} /> My Work
-              </a>
+              </button>
             </li>
             {user?.is_admin && (
               <li>
