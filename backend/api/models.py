@@ -53,6 +53,7 @@ class FeatureRequest(models.Model):
         ('planned', 'Planned'),
         ('in_progress', 'In progress'),
         ('completed', 'Completed'),
+        ('rejected', 'Rejected'),
     ]
 
     CATEGORY_CHOICES = [
