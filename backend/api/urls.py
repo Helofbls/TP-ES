@@ -13,12 +13,15 @@ from .views import (
     TeamViewSet,
     MyTeamInvitationViewSet,
 )
+from .roadmap import ReleaseViewSet, MilestoneViewSet
 
 router = DefaultRouter()
 router.register(r'requests', FeatureRequestViewSet)
 router.register(r'users', UserManagementViewSet)
 router.register(r'teams', TeamViewSet, basename='team')
 router.register(r'team-invitations', MyTeamInvitationViewSet, basename='team-invitation')
+router.register(r'releases', ReleaseViewSet, basename='release')
+router.register(r'milestones', MilestoneViewSet, basename='milestone')
 
 urlpatterns = [
     path('auth/register/', RegisterView.as_view(), name='auth_register'),
