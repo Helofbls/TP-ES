@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Search, Bell, MessageSquare, Layers, Users, Shield, SquareCheckBig,
   LayoutGrid, FileText, AlignLeft, TrendingUp, ChartNoAxesGantt, LogOut, Plus
@@ -8,45 +8,77 @@ import { Input } from "components/ui/input";
 import { Button } from "components/ui/button";
 import { Avatar, AvatarFallback } from "components/ui/avatar";
 
+const API_URL = "http://localhost:8000/api/";
+
 const ROLE_LABELS = {
-  customer: 'Customer',
-  developer: 'Developer',
-  product_owner: 'Product Owner',
-  scrum_master: 'Scrum Master',
+  customer: "Customer",
+  developer: "Developer",
+  product_owner: "Product Owner",
+  scrum_master: "Scrum Master",
 };
 
 // Itens do menu. Os que não têm "page" ainda não têm página feita.
 const NAV_ITEMS = [
   { label: 'Dashboard', icon: LayoutGrid, page: 'dashboard' },
   { label: 'Feature Requests', icon: MessageSquare, page: 'requests' },
-  { label: 'Prioritization', icon: AlignLeft },
+  { label: 'Prioritization', icon: AlignLeft, page: 'prioritization' },
   { label: 'Backlog', icon: Layers, page: 'backlog' },
   { label: 'Roadmap', icon: ChartNoAxesGantt, page: 'roadmap' },
   { label: 'User Stories', icon: FileText, page: 'stories' },
   { label: 'Team workspace', icon: Users, page: 'team' },
-  { label: 'Notifications', icon: Bell },
+  { label: 'Notifications', icon: Bell, page: 'notifications' },
   { label: 'My Work', icon: SquareCheckBig },
   { label: 'Administration', icon: Shield, page: 'admin', adminOnly: true },
 ];
 
-export default function Layout({ children, activePage = 'requests', onNavigate = () => {}, onNewRequest = () => {} })  {
-  const { user, logout } = useAuth();
+export default function Layout({ children, activePage = 'requests', onNavigate = () => {}, onNewRequest = () => {} }) {
+  const { user, token, logout } = useAuth();
+  const [unread, setUnread] = useState(0);
+
+  // Contador de notificações por ler (sino e menu lateral)
+  useEffect(() => {
+    if (!token) return undefined;
+    let cancelled = false;
+
+    const loadUnread = async () => {
+      try {
+        const res = await fetch(`${API_URL}notifications/unread-count/`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setUnread(data.count);
+      } catch {
+        // sem ligação: mantém o último valor
+      }
+    };
+
+    loadUnread();
+    const timer = setInterval(loadUnread, 60000);
+    window.addEventListener("notifications-changed", loadUnread);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("notifications-changed", loadUnread);
+    };
+  }, [token, activePage]);
 
   // Gera as iniciais a partir do nome completo (ex: "Maria Santos" -> "MS")
   const getInitials = (name) => {
-    if (!name) return 'U';
+    if (!name) return "U";
     return name
       .trim()
       .split(/\s+/)
       .slice(0, 2)
       .map((part) => part[0].toUpperCase())
-      .join('');
+      .join("");
   };
 
   const initials = getInitials(user?.full_name);
   const roleLabel = user?.is_admin
-    ? 'Administrator'
+    ? "Administrator"
     : ROLE_LABELS[user?.role] || user?.role;
+  const unreadLabel = unread > 99 ? "99+" : String(unread);
 
   return (
     <div className="flex h-screen bg-[#f6f6f3] overflow-hidden font-plex">
@@ -63,22 +95,31 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
         {/* Links de Navegação */}
         <nav className="flex-1 overflow-y-auto">
           <ul className="space-y-0.5 px-3">
-            {NAV_ITEMS.filter((item) => !item.adminOnly || user?.is_admin).map(({ label, icon: Icon, page }) => (
-              <li key={label}>
-                <button
-                  type="button"
-                  onClick={page ? () => onNavigate(page) : undefined}
-                  aria-current={activePage === page ? 'page' : undefined}
-                  className={`w-full h-11 flex items-center gap-3 px-3 text-sm rounded-lg ${
-                    activePage === page
-                      ? 'bg-[#e8ecfb] font-semibold text-[#1d2f8f]'
-                      : 'font-medium text-[#3f4147] hover:bg-slate-100'
-                  }`}
-                >
-                  <Icon size={16} /> {label}
-                </button>
-              </li>
-            ))}
+            {NAV_ITEMS.filter((item) => !item.adminOnly || user?.is_admin).map(({ label, icon: Icon, page }) => {
+              // O ecrã "releases" abre-se a partir do Roadmap, que continua destacado
+              const isActive = activePage === page || (page === 'roadmap' && activePage === 'releases');
+              return (
+                <li key={label}>
+                  <button
+                    type="button"
+                    onClick={page ? () => onNavigate(page) : undefined}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full h-11 flex items-center gap-3 px-3 text-sm rounded-lg ${
+                      isActive
+                        ? 'bg-[#e8ecfb] font-semibold text-[#1d2f8f]'
+                        : 'font-medium text-[#3f4147] hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon size={16} /> {label}
+                    {page === 'notifications' && unread > 0 && (
+                      <span className="ml-auto rounded-full bg-[#2b4fd6] px-2 py-0.5 text-xs font-semibold text-white">
+                        {unreadLabel}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
 
@@ -131,10 +172,14 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Notifications"
+              aria-label={`Notifications${unread > 0 ? `, ${unread} unread` : ""}`}
               className="relative h-11 w-11 rounded-lg border border-[#e2e2dc] text-[#3f4147]"
+              onClick={() => onNavigate("notifications")}
             >
               <Bell size={18} />
+              {unread > 0 && (
+                <span className="absolute top-2 right-2 h-2 w-2 bg-[#2b4fd6] rounded-full border-2 border-white"></span>
+              )}
             </Button>
 
             <Avatar className="h-9 w-9 cursor-pointer">
@@ -146,9 +191,7 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
         </header>
 
         {/* MIOLO DA PÁGINA */}
-        <main className="flex-1 overflow-auto p-8">
-          {children}
-        </main>
+        <main className="flex-1 overflow-auto p-8">{children}</main>
       </div>
     </div>
   );

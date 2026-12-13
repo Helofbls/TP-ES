@@ -1,23 +1,418 @@
+"""
+Testes completos da API:
+- P13 (notificações), P14 (priorização), P15 (roadmap), P16 (releases e milestones)
+- Autenticação, Feature Requests, Reset Password, Team Workspace, Roadmap, User Stories e Sprints
+Correr com: python manage.py test api
+"""
 import shutil
-from datetime import timedelta
 import tempfile
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from rest_framework.test import APITestCase
-from rest_framework import status
-from .models import (
-    CustomUser, FeatureRequest, FeatureRequestComment, FeatureRequestActivity,
-    Team, TeamInvitation, Release, UserStory, AcceptanceCriterion, Sprint,
-)
-from django.core import mail
-from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from django.core.cache import cache
+from rest_framework import status
+from rest_framework.test import APIClient, APITestCase
+
+from .models import (
+    AcceptanceCriterion,
+    CustomUser,
+    FeatureEstimate,
+    FeatureRequest,
+    FeatureRequestActivity,
+    FeatureRequestComment,
+    Milestone,
+    Notification,
+    NotificationPreference,
+    PriorityRank,
+    Release,
+    Sprint,
+    Team,
+    TeamInvitation,
+    TeamMessage,
+    UserStory,
+)
+
+User = get_user_model()
 
 
+def make_user(email, name, role='customer'):
+    return User.objects.create_user(email=email, full_name=name, password=None, role=role)
+
+
+def client_for(user):
+    client = APIClient()
+    client.force_authenticate(user)
+    return client
+
+
+class PlanningTestCase(TestCase):
+    def setUp(self):
+        self.po = make_user('po@test.pt', 'Maria Santos', 'product_owner')
+        self.sm = make_user('sm@test.pt', 'Sara Matos', 'scrum_master')
+        self.dev = make_user('dev@test.pt', 'Diogo Ferreira', 'developer')
+        self.ines = make_user('ines@test.pt', 'Inês Tavares', 'developer')
+        self.customer = make_user('cu@test.pt', 'Rui Pereira', 'customer')
+        self.today = timezone.localdate()
+
+    def feature(self, title='Dark mode', author=None, **extra):
+        return FeatureRequest.objects.create(
+            title=title, description='desc', author=author or self.customer, **extra
+        )
+
+
+# --------------------------------------------------------------------------
+# P16 - releases e milestones
+# --------------------------------------------------------------------------
+class ReleaseAndMilestoneTests(PlanningTestCase):
+    def test_po_creates_release_with_features(self):
+        feature = self.feature(status='approved')
+        response = client_for(self.po).post(
+            '/api/releases/',
+            {
+                'name': 'Spring',
+                'version': '1.2.0',
+                'planned_date': str(self.today + timedelta(days=10)),
+                'features': [feature.id],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201)
+        release = Release.objects.get()
+        self.assertEqual(release.created_by, self.po)
+        self.assertEqual(list(release.features.all()), [feature])
+
+    def test_past_date_is_rejected(self):
+        response = client_for(self.po).post(
+            '/api/releases/',
+            {'name': 'Old', 'version': '0.1', 'planned_date': str(self.today - timedelta(days=1))},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('planned_date', response.json())
+        self.assertEqual(Release.objects.count(), 0)
+
+    def test_required_fields(self):
+        response = client_for(self.po).post('/api/releases/', {}, format='json')
+        self.assertEqual(response.status_code, 400)
+        for field in ('name', 'version', 'planned_date'):
+            self.assertIn(field, response.json())
+
+    def test_customer_can_read_but_not_create(self):
+        client = client_for(self.customer)
+        self.assertEqual(client.get('/api/releases/').status_code, 200)
+        response = client.post(
+            '/api/releases/',
+            {'name': 'X', 'version': '1', 'planned_date': str(self.today)},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_is_rejected(self):
+        self.assertIn(APIClient().get('/api/releases/').status_code, (401, 403))
+
+    def test_milestone_on_a_weekend_is_allowed(self):
+        saturday = self.today + timedelta(days=(5 - self.today.weekday()) % 7 or 7)
+        response = client_for(self.po).post(
+            '/api/milestones/',
+            {'title': 'Beta', 'target_date': str(saturday)},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201)
+
+# --------------------------------------------------------------------------
+# P13 - notificações
+# --------------------------------------------------------------------------
+class NotificationSignalTests(PlanningTestCase):
+    def texts(self, user, kind=None):
+        qs = user.notifications.all()
+        if kind:
+            qs = qs.filter(kind=kind)
+        return [n.text for n in qs.order_by('id')]
+
+    def test_comment_notifies_the_request_author(self):
+        feature = self.feature(author=self.po)
+        FeatureRequestComment.objects.create(feature_request=feature, author=self.dev, content='Looks good')
+        self.assertEqual(self.texts(self.po, 'comment'), ['Diogo Ferreira commented on Dark mode'])
+        self.assertEqual(self.dev.notifications.count(), 0)
+
+    def test_own_comment_does_not_notify_yourself(self):
+        feature = self.feature(author=self.po)
+        FeatureRequestComment.objects.create(feature_request=feature, author=self.po, content='note')
+        self.assertEqual(self.po.notifications.count(), 0)
+
+    def test_reply_notifies_the_parent_author(self):
+        feature = self.feature(author=self.customer)
+        parent = FeatureRequestComment.objects.create(feature_request=feature, author=self.dev, content='?')
+        FeatureRequestComment.objects.create(
+            feature_request=feature, author=self.po, content='yes', parent=parent
+        )
+        self.assertEqual(self.texts(self.dev, 'comment'), ['Maria Santos replied on Dark mode'])
+
+    def test_mention_beats_plain_comment_and_notifies_non_participants(self):
+        feature = self.feature(author=self.po)
+        FeatureRequestComment.objects.create(
+            feature_request=feature, author=self.dev, content='@Maria can you check? @Inês too'
+        )
+        self.assertEqual(self.po.notifications.count(), 1)
+        self.assertEqual(self.po.notifications.get().kind, 'mention')
+        self.assertEqual(self.ines.notifications.get().kind, 'mention')
+        self.assertEqual(self.dev.notifications.count(), 0)
+
+    def test_mentions_ignore_accents_and_case(self):
+        team = Team.objects.create(name='Team A')
+        team.members.set([self.dev, self.ines])
+        TeamMessage.objects.create(team=team, author=self.dev, content='@ines are charts in scope?')
+        notification = self.ines.notifications.get()
+        self.assertEqual(notification.kind, 'mention')
+        self.assertEqual(notification.team, team)
+
+    def test_mention_preference_is_respected(self):
+        team = Team.objects.create(name='Team A')
+        team.members.set([self.dev, self.ines])
+        NotificationPreference.objects.create(user=self.ines, notify_mentions=False)
+        TeamMessage.objects.create(team=team, author=self.dev, content='@Inês hello')
+        self.assertEqual(self.ines.notifications.count(), 0)
+
+    def test_status_change_notifies_author_and_voters_once(self):
+        feature = self.feature(author=self.customer)
+        feature.votes.add(self.ines)
+        feature.status = 'in_progress'
+        feature.save()
+        self.assertEqual(self.texts(self.customer, 'status'), ['Dark mode moved to In progress'])
+        self.assertEqual(self.texts(self.ines, 'status'), ['Dark mode moved to In progress'])
+
+        feature.save()  # sem mudança de estado
+        self.assertEqual(self.customer.notifications.count(), 1)
+
+    def test_new_request_does_not_notify(self):
+        self.feature()
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_status_preference_is_respected(self):
+        feature = self.feature(author=self.customer)
+        NotificationPreference.objects.create(user=self.customer, notify_status=False)
+        feature.status = 'approved'
+        feature.save()
+        self.assertEqual(self.customer.notifications.count(), 0)
+
+
+class NotificationApiTests(PlanningTestCase):
+    def setUp(self):
+        super().setUp()
+        self.feature_obj = self.feature(author=self.po)
+        self.n1 = Notification.objects.create(
+            recipient=self.po, kind='mention', text='one', feature_request=self.feature_obj
+        )
+        self.n2 = Notification.objects.create(recipient=self.po, kind='status', text='two')
+        self.other = Notification.objects.create(recipient=self.dev, kind='comment', text='not yours')
+        self.client = client_for(self.po)
+
+    def test_list_only_returns_my_notifications(self):
+        data = self.client.get('/api/notifications/').json()
+        self.assertEqual({n['text'] for n in data}, {'one', 'two'})
+
+    def test_filter_by_kind(self):
+        data = self.client.get('/api/notifications/?kind=status').json()
+        self.assertEqual([n['text'] for n in data], ['two'])
+
+    def test_unread_count_and_mark_read(self):
+        self.assertEqual(self.client.get('/api/notifications/unread-count/').json(), {'count': 2})
+        response = self.client.post(f'/api/notifications/{self.n1.id}/read/')
+        self.assertTrue(response.json()['is_read'])
+        self.assertEqual(self.client.get('/api/notifications/unread-count/').json(), {'count': 1})
+
+    def test_mark_all_read(self):
+        response = self.client.post('/api/notifications/mark-all-read/')
+        self.assertEqual(response.json(), {'updated': 2})
+        self.assertEqual(self.client.get('/api/notifications/unread-count/').json(), {'count': 0})
+        self.other.refresh_from_db()
+        self.assertFalse(self.other.is_read)  # as dos outros ficam como estavam
+
+    def test_cannot_touch_someone_elses_notification(self):
+        self.assertEqual(self.client.post(f'/api/notifications/{self.other.id}/read/').status_code, 404)
+
+    def test_preferences_defaults_and_update(self):
+        self.assertEqual(
+            self.client.get('/api/notification-preferences/').json(),
+            {'email_enabled': True, 'notify_mentions': True, 'notify_status': True, 'weekly_digest': False},
+        )
+        response = self.client.patch('/api/notification-preferences/', {'weekly_digest': True}, format='json')
+        self.assertTrue(response.json()['weekly_digest'])
+        self.assertTrue(NotificationPreference.objects.get(user=self.po).weekly_digest)
+
+    def test_anonymous_is_rejected(self):
+        self.assertIn(APIClient().get('/api/notifications/').status_code, (401, 403))
+
+
+# --------------------------------------------------------------------------
+# P14 - priorização
+# --------------------------------------------------------------------------
+class PrioritizationTests(PlanningTestCase):
+    def setUp(self):
+        super().setUp()
+        self.a = self.feature('A')
+        self.b = self.feature('B')
+        self.c = self.feature('C')
+        for index, feature in enumerate((self.a, self.b, self.c)):
+            for n in range(3 - index):
+                feature.votes.add(make_user(f'v{index}{n}@test.pt', 'Voter'))
+
+    def estimate(self, feature, impact, points, user=None):
+        return client_for(user or self.dev).put(
+            f'/api/prioritization/{feature.id}/estimate/',
+            {'impact': impact, 'story_points': points},
+            format='json',
+        )
+
+    def titles(self, response):
+        return [i['title'] for i in response.json()['items']]
+
+    def test_default_order_is_by_votes(self):
+        response = client_for(self.po).get('/api/prioritization/')
+        self.assertEqual(self.titles(response), ['A', 'B', 'C'])
+
+    def test_completed_requests_are_left_out(self):
+        self.c.status = 'completed'
+        self.c.save()
+        self.assertEqual(self.titles(client_for(self.po).get('/api/prioritization/')), ['A', 'B'])
+
+    def test_po_saves_a_new_order(self):
+        response = client_for(self.po).put(
+            '/api/prioritization/order/', {'order': [self.c.id, self.a.id, self.b.id]}, format='json'
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.titles(response), ['C', 'A', 'B'])
+        self.assertEqual(PriorityRank.objects.get(feature_request=self.c).position, 1)
+        self.assertEqual(self.titles(client_for(self.po).get('/api/prioritization/')), ['C', 'A', 'B'])
+
+    def test_only_planners_can_reorder(self):
+        for user in (self.dev, self.customer):
+            response = client_for(user).put(
+                '/api/prioritization/order/', {'order': [self.a.id]}, format='json'
+            )
+            self.assertEqual(response.status_code, 403)
+        self.assertEqual(PriorityRank.objects.count(), 0)
+
+    def test_invalid_orders_are_rejected(self):
+        client = client_for(self.po)
+        self.assertEqual(client.put('/api/prioritization/order/', {'order': [9999]}, format='json').status_code, 400)
+        self.assertEqual(
+            client.put('/api/prioritization/order/', {'order': [self.a.id, self.a.id]}, format='json').status_code, 400
+        )
+        self.assertEqual(client.put('/api/prioritization/order/', {'order': []}, format='json').status_code, 400)
+
+    def test_estimate_computes_roi(self):
+        response = self.estimate(self.a, 'high', 8)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['roi'], 3.8)  # 30 / 8
+        self.assertEqual(body['estimated_by'], 'Diogo Ferreira')
+        self.assertEqual(self.estimate(self.b, 'low', 2).json()['roi'], 5.0)  # 10 / 2
+
+    def test_estimate_is_updated_not_duplicated(self):
+        self.estimate(self.a, 'high', 8)
+        self.estimate(self.a, 'medium', 4)
+        self.assertEqual(FeatureEstimate.objects.filter(feature_request=self.a).count(), 1)
+        self.assertEqual(FeatureEstimate.objects.get(feature_request=self.a).story_points, 4)
+
+    def test_estimate_validation_and_permissions(self):
+        self.assertEqual(self.estimate(self.a, 'huge', 3).status_code, 400)
+        self.assertEqual(self.estimate(self.a, 'high', 0).status_code, 400)
+        self.assertEqual(self.estimate(self.a, 'high', 3, user=self.customer).status_code, 403)
+
+    def test_ai_needs_enough_estimates(self):
+        self.estimate(self.a, 'high', 8)
+        data = client_for(self.po).get('/api/prioritization/ai-suggestion/').json()
+        self.assertEqual(data, {'sufficient': False, 'estimated': 1, 'needed': 3})
+
+    def test_ai_orders_by_roi_with_unestimated_last(self):
+        d = self.feature('D')
+        self.estimate(self.a, 'high', 8)    # 3.8
+        self.estimate(self.b, 'high', 3)    # 10.0
+        self.estimate(self.c, 'medium', 4)  # 5.0
+        data = client_for(self.po).get('/api/prioritization/ai-suggestion/').json()
+        self.assertTrue(data['sufficient'])
+        self.assertEqual([s['title'] for s in data['suggestion']], ['B', 'C', 'A', 'D'])
+        self.assertEqual(data['suggestion'][-1]['why'], 'Needs an estimate first.')
+        self.assertEqual(d.title, 'D')
+
+
+# --------------------------------------------------------------------------
+# P15 - roadmap
+# --------------------------------------------------------------------------
+class RoadmapOverviewTests(PlanningTestCase):
+    def test_empty_roadmap(self):
+        data = client_for(self.po).get('/api/roadmap/').json()
+        self.assertEqual(data['releases'], [])
+        self.assertEqual(data['milestones'], [])
+        self.assertEqual(data['default_velocity'], 30)
+
+    def test_progress_and_cumulative_points(self):
+        done = self.feature('Done', status='completed')
+        estimated = self.feature('Estimated')
+        FeatureEstimate.objects.create(feature_request=estimated, impact='high', story_points=8, estimated_by=self.dev)
+        unestimated = self.feature('Unestimated')
+        later = self.feature('Later')
+        FeatureEstimate.objects.create(feature_request=later, impact='low', story_points=5, estimated_by=self.dev)
+
+        first = Release.objects.create(
+            name='R1',
+            version='1.0',
+            start_date=self.today,
+            target_date=self.today + timedelta(days=20),
+        )
+        first.features.set([done, estimated, unestimated])
+        second = Release.objects.create(
+            name='R2',
+            version='2.0',
+            start_date=self.today + timedelta(days=20),
+            target_date=self.today + timedelta(days=60),
+        )
+        second.features.set([later])
+
+        data = client_for(self.po).get('/api/roadmap/').json()
+        r1, r2 = data['releases']
+        self.assertEqual((r1['name'], r2['name']), ('R1', 'R2'))
+        self.assertEqual((r1['done_features'], r1['total_features'], r1['percent']), (1, 3, 33))
+        self.assertEqual(r1['remaining_points'], 8 + 3)  # estimada + 3 pontos por defeito
+        self.assertEqual(r1['unestimated_features'], 1)
+        self.assertEqual(r2['remaining_points'], 5)
+        self.assertEqual(r2['cumulative_remaining_points'], 16)  # acumula a release anterior
+        self.assertEqual(r2['start_date'], r1['planned_date'])   # começa quando a anterior acaba
+
+    def test_release_without_features_has_zero_progress(self):
+        Release.objects.create(
+            name='Empty',
+            version='0',
+            start_date=self.today,
+            target_date=self.today + timedelta(days=5),
+        )
+        release = client_for(self.po).get('/api/roadmap/').json()['releases'][0]
+        self.assertEqual((release['total_features'], release['percent']), (0, 0))
+
+    def test_milestones_are_listed(self):
+        feature = self.feature(status='completed')
+        milestone = Milestone.objects.create(title='Beta', target_date=self.today + timedelta(days=30))
+        milestone.features.set([feature])
+        data = client_for(self.dev).get('/api/roadmap/').json()
+        self.assertEqual(data['milestones'][0]['title'], 'Beta')
+        self.assertEqual(data['milestones'][0]['done_features'], 1)
+
+    def test_anonymous_is_rejected(self):
+        self.assertIn(APIClient().get('/api/roadmap/').status_code, (401, 403))
+
+
+# --------------------------------------------------------------------------
+# Testes existentes da main (Auth, Requests, Teams, Roadmap, Stories, Sprints)
+# --------------------------------------------------------------------------
 class AuthAndFeatureRequestTests(APITestCase):
 
     def setUp(self):
@@ -284,6 +679,7 @@ class AuthAndFeatureRequestTests(APITestCase):
         for user_item in res.data:
             self.assertNotIn('email', user_item)
 
+
 # --- Teste de Reset Password ---
 class PasswordResetTests(APITestCase):
 
@@ -331,7 +727,8 @@ class PasswordResetTests(APITestCase):
         response = self.client.post(self.request_url, {'email': 'cliente@roadly.com'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
-#P12
+
+# P12
 class TeamWorkspaceTests(APITestCase):
 
     def setUp(self):
@@ -505,6 +902,7 @@ class TeamWorkspaceTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+
 # Os testes guardam os ficheiros numa pasta temporária, que é apagada no fim
 TEST_MEDIA_ROOT = tempfile.mkdtemp()
 
@@ -575,6 +973,7 @@ class TeamFilesAndActivityTests(APITestCase):
         descriptions = [item['description'] for item in response.data]
         self.assertIn('Diogo Ferreira uploaded notes.txt.', descriptions)
         self.assertIn('Sara Mendes made Diogo Ferreira the owner.', descriptions)
+
 
 class RoadmapTests(APITestCase):
 
@@ -699,6 +1098,7 @@ class RoadmapTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data['features'][0]['title'], 'Export reports to PDF')
 
+
 class UserStoryTests(APITestCase):
 
     def setUp(self):
@@ -815,6 +1215,7 @@ class UserStoryTests(APITestCase):
         response = self.client.get(self.list_url, {'request': other.id})
         self.assertEqual(len(response.data), 1)
         self.assertEqual(response.data[0]['goal'], 'a dark theme')
+
 
 class AssignedTeamTests(APITestCase):
 

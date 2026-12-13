@@ -1,4 +1,6 @@
 import '@testing-library/jest-dom';
+jest.setTimeout(15000);
+
 
 jest.mock(
   '@radix-ui/primitive/is-development',

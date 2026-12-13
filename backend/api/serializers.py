@@ -24,6 +24,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 
+
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
 
@@ -166,6 +167,7 @@ class FeatureRequestSerializer(serializers.ModelSerializer):
             or request.user.role in ['product_owner', 'scrum_master', 'developer']
         )
 
+
 #P3
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
@@ -192,6 +194,7 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
         attrs['user'] = user
         return attrs
+
 
 class TeamMemberSerializer(serializers.ModelSerializer):
     role_label = serializers.CharField(source='get_role_display', read_only=True)
@@ -229,6 +232,8 @@ class TeamMessageSerializer(serializers.ModelSerializer):
         if not cleaned:
             raise serializers.ValidationError('A mensagem não pode estar vazia.')
         return cleaned
+
+
 class TeamInvitationSerializer(serializers.ModelSerializer):
     team_name = serializers.ReadOnlyField(source='team.name')
     invited_user_name = serializers.ReadOnlyField(source='invited_user.full_name')
@@ -242,6 +247,7 @@ class TeamInvitationSerializer(serializers.ModelSerializer):
             'invited_user_email', 'invited_by_name', 'status', 'created_at', 'responded_at',
         ]
         read_only_fields = fields
+
 
 class TeamActivitySerializer(serializers.ModelSerializer):
     actor_name = serializers.ReadOnlyField(source='actor.full_name')
@@ -258,6 +264,7 @@ class TeamFileSerializer(serializers.ModelSerializer):
         model = TeamFile
         fields = ['id', 'name', 'size', 'uploaded_by', 'uploaded_by_name', 'created_at']
         read_only_fields = fields
+
 
 #--------------------------- P10 ------------------------------
 # Só pedidos já aceites pela equipa podem entrar no roadmap
@@ -312,6 +319,7 @@ def validate_future_date(value, instance, field_name='target_date'):
 class ReleaseSerializer(serializers.ModelSerializer):
     features = RoadmapFeatureSerializer(many=True, read_only=True)
     feature_ids = roadmap_feature_ids_field()
+    planned_date = serializers.DateField(write_only=True, required=False)
     team_name = serializers.ReadOnlyField(source='team.name')
     status_label = serializers.CharField(source='get_status_display', read_only=True)
     progress = serializers.SerializerMethodField()
@@ -321,10 +329,54 @@ class ReleaseSerializer(serializers.ModelSerializer):
         model = Release
         fields = [
             'id', 'name', 'version', 'description', 'team', 'team_name',
-            'start_date', 'target_date', 'status', 'status_label',
+            'start_date', 'target_date', 'planned_date', 'status', 'status_label',
             'features', 'feature_ids', 'progress', 'health', 'created_at',
         ]
         read_only_fields = ['created_at']
+        extra_kwargs = {
+            'start_date': {'required': False},
+            'target_date': {'required': False},
+        }
+
+    def run_validation(self, data=serializers.empty):
+        try:
+            return super().run_validation(data)
+        except serializers.ValidationError as exc:
+            errors = dict(exc.detail) if isinstance(exc.detail, dict) else {'non_field_errors': exc.detail}
+            if self.instance is None and isinstance(data, dict):
+                has_target = bool(data.get('target_date') or data.get('planned_date'))
+                if not has_target:
+                    errors.setdefault('target_date', ['This field is required.'])
+                    errors.setdefault('planned_date', ['This field is required.'])
+                if not data.get('start_date') and not data.get('planned_date'):
+                    errors.setdefault('start_date', ['This field is required.'])
+            raise serializers.ValidationError(errors)
+
+    def to_internal_value(self, data):
+        mutable = dict(data)
+        using_planned_date = 'planned_date' in mutable and 'target_date' not in mutable
+        if using_planned_date:
+            mutable['target_date'] = mutable['planned_date']
+            mutable.setdefault('start_date', str(timezone.localdate()))
+        if 'features' in mutable and 'feature_ids' not in mutable:
+            mutable['feature_ids'] = mutable['features']
+
+        try:
+            validated = super().to_internal_value(mutable)
+        except serializers.ValidationError as exc:
+            errors = dict(exc.detail)
+            if using_planned_date and 'target_date' in errors:
+                errors['planned_date'] = errors.pop('target_date')
+            raise serializers.ValidationError(errors)
+
+        if using_planned_date:
+            validated['_using_planned_date'] = True
+        return validated
+
+    def to_representation(self, instance):
+        rep = super().to_representation(instance)
+        rep['planned_date'] = rep['target_date']
+        return rep
 
     def get_progress(self, obj):
         features = list(obj.features.all())
@@ -336,10 +388,28 @@ class ReleaseSerializer(serializers.ModelSerializer):
     def get_health(self, obj):
         return release_health(obj, self.get_progress(obj), total_features=len(obj.features.all()))
 
-    def validate_target_date(self, value):
-        return validate_future_date(value, self.instance)
-
     def validate(self, attrs):
+        using_planned_date = attrs.pop('_using_planned_date', False)
+        attrs.pop('planned_date', None)
+
+        if self.instance is None:
+            missing = {}
+            if 'start_date' not in attrs:
+                missing['start_date'] = ['This field is required.']
+            if 'target_date' not in attrs:
+                missing['target_date'] = ['This field is required.']
+                missing['planned_date'] = ['This field is required.']
+            if missing:
+                raise serializers.ValidationError(missing)
+
+        target = attrs.get('target_date')
+        if target is not None:
+            try:
+                validate_future_date(target, self.instance)
+            except serializers.ValidationError as exc:
+                field = 'planned_date' if using_planned_date else 'target_date'
+                raise serializers.ValidationError({field: exc.detail})
+
         start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
         target = attrs.get('target_date', getattr(self.instance, 'target_date', None))
         if start and target and target < start:
@@ -356,7 +426,6 @@ class ReleaseSerializer(serializers.ModelSerializer):
                 )
         return attrs
 
-
 class MilestoneSerializer(serializers.ModelSerializer):
     features = RoadmapFeatureSerializer(many=True, read_only=True)
     feature_ids = roadmap_feature_ids_field()
@@ -370,8 +439,15 @@ class MilestoneSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['created_at']
 
+    def to_internal_value(self, data):
+        mutable = dict(data)
+        if 'features' in mutable and 'feature_ids' not in mutable:
+            mutable['feature_ids'] = mutable['features']
+        return super().to_internal_value(mutable)
+
     def validate_target_date(self, value):
         return validate_future_date(value, self.instance)
+
 
 #--------------------------- P11 ------------------------------
 class AcceptanceCriterionSerializer(serializers.ModelSerializer):
