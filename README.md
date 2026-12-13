@@ -10,7 +10,7 @@ Antes de fazeres qualquer coisa, garante que tens a versão mais recente do cód
 Abre o terminal na raiz do projeto:
 
 # 1. Atualiza o teu código com a versão principal
-git pull origin master
+git pull origin main
 
 # 2. Cria e muda para uma branch nova para a tua tarefa
 git checkout -b nome-da-tua-branch
