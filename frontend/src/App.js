@@ -23,11 +23,13 @@ import NotificationsPage from './components/notifications/NotificationsPage';
 import PrioritizationPage from './components/prioritization/PrioritizationPage';
 //P16
 import ReleaseForms from './components/roadmap/ReleaseForms';
+import DashboardPage from './components/dashboard/DashboardPage';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
 // 'releases' (P16) já não está no menu: abre-se pelos botões do Roadmap.
 const PAGES = [
+  'dashboard',
   'requests',
   'prioritization',
   'team',
@@ -125,9 +127,18 @@ const AppContent = () => {
   };
 
   return (
-    <Layout activePage={activePage} onNavigate={handleNavigate}>
+    <Layout
+      activePage={activePage}
+      onNavigate={handleNavigate}
+      onNewRequest={() => {
+        handleNavigate('requests');
+        setRequestSubView('create');
+      }}
+    >
       {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
+      ) : activePage === 'dashboard' ? (
+        <DashboardPage />
       ) : activePage === 'prioritization' ? (
         <PrioritizationPage />
       ) : activePage === 'team' ? (

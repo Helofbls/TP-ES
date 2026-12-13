@@ -19,6 +19,7 @@ const API_TEAM_CHOICES_URL = 'http://localhost:8000/api/teams/choices/';
 const STATUS_STYLES = {
   new: 'bg-slate-100 text-slate-700 border-slate-200',
   under_review: 'bg-amber-100/80 text-amber-800 border-amber-200',
+  rejected: 'bg-red-100/80 text-red-800 border-red-200',
   approved: 'bg-blue-100/80 text-blue-800 border-blue-200',
   planned: 'bg-purple-100/80 text-purple-800 border-purple-200',
   in_progress: 'bg-indigo-100/80 text-indigo-800 border-indigo-200',
@@ -935,6 +936,7 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
                       <SelectItem value="planned">Planned</SelectItem>
                       <SelectItem value="in_progress">In progress</SelectItem>
                       <SelectItem value="completed">Completed</SelectItem>
+                      <SelectItem value="rejected">Rejected</SelectItem>
                     </SelectContent>
                   </Select>
                 ) : (

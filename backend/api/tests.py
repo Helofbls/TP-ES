@@ -1355,4 +1355,58 @@ class SprintTests(APITestCase):
         self.client.force_authenticate(self.customer)
         response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        
+
+
+class DashboardTests(APITestCase):
+
+    def setUp(self):
+        self.po = CustomUser.objects.create_user(
+            email='po@roadly.com', full_name='Maria Santos',
+            role='product_owner', password='PasswordForte123!'
+        )
+        self.client.force_authenticate(self.po)
+
+    def make(self, status_value, age_days=0, product='reports'):
+        item = FeatureRequest.objects.create(
+            title='Pedido', description='x', status=status_value,
+            product_module=product, author=self.po,
+        )
+        FeatureRequest.objects.filter(pk=item.pk).update(created_at=timezone.now() - timedelta(days=age_days))
+        return item
+
+    def log(self, item, label, age_days):
+        activity = FeatureRequestActivity.objects.create(
+            feature_request=item, description=f'Status changed to {label} by Maria Santos'
+        )
+        FeatureRequestActivity.objects.filter(pk=activity.pk).update(
+            created_at=timezone.now() - timedelta(days=age_days)
+        )
+
+    def test_contagens_respeitam_periodo_e_produto(self):
+        self.make('new')
+        self.make('approved')
+        self.make('rejected', product='auth')
+        self.make('completed', age_days=60)
+
+        data = self.client.get(reverse('dashboard'), {'period': 30}).data
+        self.assertEqual((data['submitted'], data['approved'], data['rejected']), (3, 1, 1))
+        self.assertEqual(sum(bar['value'] for bar in data['requests_chart']), 3)
+
+        data = self.client.get(reverse('dashboard'), {'period': 90, 'product': 'reports'}).data
+        self.assertEqual((data['submitted'], data['approved'], data['rejected']), (3, 2, 0))
+
+    def test_lead_e_cycle_time_saem_do_historico(self):
+        item = self.make('completed', age_days=10)
+        self.log(item, 'In progress', 6)
+        self.log(item, 'Completed', 2)
+
+        data = self.client.get(reverse('dashboard')).data
+        self.assertEqual(data['lead_time'], 8.0)
+        self.assertEqual(data['cycle_time'], 4.0)
+
+    def test_sem_dados_e_periodo_invalido(self):
+        data = self.client.get(reverse('dashboard')).data
+        self.assertIsNone(data['lead_time'])
+        self.assertEqual(data['releases'], [])
+        response = self.client.get(reverse('dashboard'), {'period': 12})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

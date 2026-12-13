@@ -26,6 +26,8 @@ from .prioritization import (
 )
 from .roadmap_overview import RoadmapOverviewView
 
+from .dashboard import DashboardView
+
 router = DefaultRouter()
 router.register(r'requests', FeatureRequestViewSet)
 router.register(r'users', UserManagementViewSet)
@@ -52,6 +54,8 @@ urlpatterns = [
     path('prioritization/<int:pk>/estimate/', FeatureEstimateView.as_view(), name='prioritization-estimate'),
     path('prioritization/ai-suggestion/', AiSuggestionView.as_view(), name='prioritization-ai-suggestion'),
     path('roadmap/', RoadmapOverviewView.as_view(), name='roadmap-overview'),
+
+    path('dashboard/', DashboardView.as_view(), name='dashboard'),
 
     path('', include(router.urls)),
 ]

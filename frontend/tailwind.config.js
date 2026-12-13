@@ -6,6 +6,9 @@ module.exports = {
   ],
   theme: {
   	extend: {
+  		fontFamily: {
+  			plex: ['"IBM Plex Sans"', 'system-ui', 'sans-serif']
+  		},
   		colors: {
   			sidebar: {
   				DEFAULT: 'hsl(var(--sidebar-background))',
