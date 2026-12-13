@@ -1,58 +1,72 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, AtSign, CheckCheck, MessageSquare, RefreshCw } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { Button } from './ui/button';
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertCircle,
+  AtSign,
+  CheckCheck,
+  MessageSquare,
+  RefreshCw,
+} from "lucide-react";
+import { useAuth } from "../../context/AuthContext";
+import { Button } from "../ui/button";
 
-const API_URL = 'http://localhost:8000/api/';
+const API_URL = "http://localhost:8000/api/";
 
 const TABS = [
-  { id: 'all', label: 'All', kind: null },
-  { id: 'mention', label: 'Mentions', kind: 'mention' },
-  { id: 'status', label: 'Status changes', kind: 'status' },
-  { id: 'comment', label: 'Comments', kind: 'comment' },
+  { id: "all", label: "All", kind: null },
+  { id: "mention", label: "Mentions", kind: "mention" },
+  { id: "status", label: "Status changes", kind: "status" },
+  { id: "comment", label: "Comments", kind: "comment" },
 ];
 
-const KIND_LABELS = { mention: 'Mention', status: 'Status', comment: 'Comment' };
+const KIND_LABELS = {
+  mention: "Mention",
+  status: "Status",
+  comment: "Comment",
+};
 
 const PREFERENCES = [
-  { key: 'email_enabled', label: 'Email notifications' },
-  { key: 'notify_mentions', label: 'Notify on @mentions' },
-  { key: 'notify_status', label: 'Notify on status changes' },
-  { key: 'weekly_digest', label: 'Weekly digest' },
+  { key: "email_enabled", label: "Email notifications" },
+  { key: "notify_mentions", label: "Notify on @mentions" },
+  { key: "notify_status", label: "Notify on status changes" },
+  { key: "weekly_digest", label: "Weekly digest" },
 ];
 
 // "10 min ago", "1 h ago", "Yesterday", "2 days ago"
 export const timeAgo = (iso, now = new Date()) => {
   const then = new Date(iso);
   const minutes = Math.floor((now - then) / 60000);
-  if (minutes < 1) return 'just now';
+  if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
   const days = Math.floor(hours / 24);
-  if (days === 1) return 'Yesterday';
+  if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
-  return then.toLocaleDateString('pt-PT');
+  return then.toLocaleDateString("pt-PT");
 };
 
 // Avisa o Layout (sino e contador) de que as notificações mudaram
-const announceChange = () => window.dispatchEvent(new Event('notifications-changed'));
+const announceChange = () =>
+  window.dispatchEvent(new Event("notifications-changed"));
 
-export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam = () => {} }) {
+export default function NotificationsPage({
+  onOpenRequest = () => {},
+  onOpenTeam = () => {},
+}) {
   const { token } = useAuth();
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [tab, setTab] = useState('all');
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState("all");
 
   const [prefs, setPrefs] = useState(null);
-  const [prefsError, setPrefsError] = useState('');
+  const [prefsError, setPrefsError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setError("");
     try {
       const [listRes, prefsRes] = await Promise.all([
         fetch(`${API_URL}notifications/`, { headers: authHeaders }),
@@ -62,7 +76,7 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
       setItems(await listRes.json());
       if (prefsRes.ok) setPrefs(await prefsRes.json());
     } catch {
-      setError('Could not load your notifications.');
+      setError("Could not load your notifications.");
     } finally {
       setLoading(false);
     }
@@ -80,17 +94,26 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
   // ---------- Marcar como lida ----------
   const markRead = async (notification) => {
     if (notification.is_read) return;
-    setItems((prev) => prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)));
+    setItems((prev) =>
+      prev.map((n) => (n.id === notification.id ? { ...n, is_read: true } : n)),
+    );
     try {
-      const res = await fetch(`${API_URL}notifications/${notification.id}/read/`, {
-        method: 'POST',
-        headers: authHeaders,
-      });
+      const res = await fetch(
+        `${API_URL}notifications/${notification.id}/read/`,
+        {
+          method: "POST",
+          headers: authHeaders,
+        },
+      );
       if (!res.ok) throw new Error();
       announceChange();
     } catch {
       // Repõe o estado anterior se o servidor não confirmou
-      setItems((prev) => prev.map((n) => (n.id === notification.id ? { ...n, is_read: false } : n)));
+      setItems((prev) =>
+        prev.map((n) =>
+          n.id === notification.id ? { ...n, is_read: false } : n,
+        ),
+      );
     }
   };
 
@@ -99,20 +122,21 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })));
     try {
       const res = await fetch(`${API_URL}notifications/mark-all-read/`, {
-        method: 'POST',
+        method: "POST",
         headers: authHeaders,
       });
       if (!res.ok) throw new Error();
       announceChange();
     } catch {
       setItems(before);
-      setError('Could not mark all notifications as read.');
+      setError("Could not mark all notifications as read.");
     }
   };
 
   const handleOpen = (notification) => {
     markRead(notification);
-    if (notification.feature_request) onOpenRequest(notification.feature_request);
+    if (notification.feature_request)
+      onOpenRequest(notification.feature_request);
     else if (notification.team) onOpenTeam(notification.team);
   };
 
@@ -122,23 +146,24 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
     const previous = prefs;
     const next = { ...prefs, [key]: !prefs[key] };
     setPrefs(next);
-    setPrefsError('');
+    setPrefsError("");
     try {
       const res = await fetch(`${API_URL}notification-preferences/`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({ [key]: next[key] }),
       });
       if (!res.ok) throw new Error();
     } catch {
       setPrefs(previous);
-      setPrefsError('Could not save your preferences. Please try again.');
+      setPrefsError("Could not save your preferences. Please try again.");
     }
   };
 
-  const prefNote = prefs && !prefs.email_enabled
-    ? 'Email is off — you will only see notifications here.'
-    : 'Changes are saved automatically.';
+  const prefNote =
+    prefs && !prefs.email_enabled
+      ? "Email is off — you will only see notifications here."
+      : "Changes are saved automatically.";
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -168,7 +193,13 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
           <span className="flex items-center gap-2">
             <AlertCircle size={16} /> {error}
           </span>
-          <Button type="button" size="sm" variant="outline" className="bg-white" onClick={load}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="bg-white"
+            onClick={load}
+          >
             <RefreshCw size={14} className="mr-1" /> Try again
           </Button>
         </div>
@@ -176,7 +207,10 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Separadores */}
-        <div className="flex gap-1 px-2 border-b border-slate-200" role="tablist">
+        <div
+          className="flex gap-1 px-2 border-b border-slate-200"
+          role="tablist"
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -186,8 +220,8 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
               onClick={() => setTab(t.id)}
               className={`px-4 py-3 text-sm font-medium border-b-2 -mb-px ${
                 tab === t.id
-                  ? 'border-blue-600 text-blue-700'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
+                  ? "border-blue-600 text-blue-700"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
               {t.label}
@@ -207,12 +241,14 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
             {shown.map((n) => (
               <li
                 key={n.id}
-                className={`flex items-start gap-3 px-5 py-4 ${n.is_read ? 'bg-white' : 'bg-blue-50/50'}`}
+                className={`flex items-start gap-3 px-5 py-4 ${n.is_read ? "bg-white" : "bg-blue-50/50"}`}
               >
                 <span
-                  aria-label={n.is_read ? 'Read' : 'Unread'}
+                  aria-label={n.is_read ? "Read" : "Unread"}
                   className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${
-                    n.is_read ? 'bg-transparent border border-slate-300' : 'bg-blue-600'
+                    n.is_read
+                      ? "bg-transparent border border-slate-300"
+                      : "bg-blue-600"
                   }`}
                 />
                 <div className="flex-1 min-w-0">
@@ -220,7 +256,7 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
                     type="button"
                     onClick={() => handleOpen(n)}
                     className={`text-left text-sm text-slate-800 hover:text-blue-700 ${
-                      n.is_read ? '' : 'font-semibold'
+                      n.is_read ? "" : "font-semibold"
                     }`}
                   >
                     {n.text}
@@ -248,8 +284,8 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 bg-slate-100 rounded px-2 py-0.5">
-                  {n.kind === 'mention' && <AtSign size={12} />}
-                  {n.kind === 'comment' && <MessageSquare size={12} />}
+                  {n.kind === "mention" && <AtSign size={12} />}
+                  {n.kind === "comment" && <MessageSquare size={12} />}
                   {KIND_LABELS[n.kind] || n.kind}
                 </span>
               </li>
@@ -277,12 +313,12 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
                   aria-labelledby={`pref-${key}`}
                   onClick={() => togglePref(key)}
                   className={`relative h-6 w-11 rounded-full transition-colors ${
-                    prefs[key] ? 'bg-blue-600' : 'bg-slate-300'
+                    prefs[key] ? "bg-blue-600" : "bg-slate-300"
                   }`}
                 >
                   <span
                     className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                      prefs[key] ? 'translate-x-5' : ''
+                      prefs[key] ? "translate-x-5" : ""
                     }`}
                   />
                 </button>
@@ -293,7 +329,9 @@ export default function NotificationsPage({ onOpenRequest = () => {}, onOpenTeam
             </p>
           </div>
         ) : (
-          <p className="p-5 text-sm text-slate-500">Preferences are not available right now.</p>
+          <p className="p-5 text-sm text-slate-500">
+            Preferences are not available right now.
+          </p>
         )}
       </section>
     </div>

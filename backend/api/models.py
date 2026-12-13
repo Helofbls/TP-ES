@@ -484,3 +484,53 @@ class Sprint(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.team.name})"
+
+
+class FeatureEstimate(models.Model):
+    IMPACT_CHOICES = [
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+    ]
+
+    feature_request = models.OneToOneField(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='estimate'
+    )
+    impact = models.CharField(max_length=10, choices=IMPACT_CHOICES)
+    story_points = models.PositiveSmallIntegerField()
+    estimated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='feature_estimates'
+    )
+    estimated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.feature_request.title}: {self.story_points} SP ({self.impact})"
+
+
+class PriorityRank(models.Model):
+    feature_request = models.OneToOneField(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='priority_rank'
+    )
+    position = models.PositiveIntegerField()
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+'
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['position']
+
+    def __str__(self):
+        return f"#{self.position} {self.feature_request.title}"

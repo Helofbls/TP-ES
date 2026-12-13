@@ -13,7 +13,6 @@ import {
   AlignLeft,
   TrendingUp,
   GitBranch,
-  FolderGit2,
   LogOut,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -120,12 +119,17 @@ export default function Layout({
               </button>
             </li>
             <li>
-              <a
-                href="#"
-                className="flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-slate-600 hover:bg-slate-100"
+              <button
+                type="button"
+                onClick={() => onNavigate("prioritization")}
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
+                  activePage === "prioritization"
+                    ? "bg-blue-50 text-blue-700"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
               >
                 <AlignLeft size={18} /> Prioritization
-              </a>
+              </button>
             </li>
             <li>
               <button
@@ -141,29 +145,18 @@ export default function Layout({
               </button>
             </li>
             <li>
+              {/* O ecrã "releases" (criar release/milestone) abre-se a partir do Roadmap,
+                  por isso o Roadmap continua destacado quando estamos lá */}
               <button
                 type="button"
                 onClick={() => onNavigate("roadmap")}
                 className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
-                  activePage === "roadmap"
+                  activePage === "roadmap" || activePage === "releases"
                     ? "bg-blue-50 text-blue-700"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
                 <GitBranch size={18} /> Roadmap
-              </button>
-            </li>
-            <li>
-              <button
-                type="button"
-                onClick={() => onNavigate("releases")}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md ${
-                  activePage === "releases"
-                    ? "bg-blue-50 text-blue-700"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <FolderGit2 size={18} /> Releases
               </button>
             </li>
             <li>

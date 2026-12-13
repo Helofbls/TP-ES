@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import (
+    CustomUser,
     FeatureRequest,
     FeatureRequestComment,
     Notification,
@@ -128,20 +129,11 @@ def notify_comment(sender, instance, created, **kwargs):
         actor = instance.author
         title = request_obj.title
 
-        # Quem acompanha o pedido: autor, quem votou e quem já comentou
-        participants = {}
-        if request_obj.author_id:
-            participants[request_obj.author_id] = request_obj.author
-        for voter in request_obj.votes.all():
-            participants[voter.pk] = voter
-        for other in request_obj.comments.select_related('author'):
-            participants[other.author_id] = other.author
-        participants.pop(actor.pk, None)
-
         done = set()
 
-        # 1) Menções (@Nome)
-        for user in _mentioned_users(instance.content, participants.values()):
+        # 1) Menções (@Nome): qualquer utilizador ativo, não só quem já participa
+        candidates = CustomUser.objects.filter(is_active=True).exclude(pk=actor.pk)
+        for user in _mentioned_users(instance.content, candidates):
             text = f'{actor.full_name} mentioned you on {title}: "{_snippet(instance.content)}"'
             if _notify(user, 'mention', text, feature_request=request_obj):
                 done.add(user.pk)

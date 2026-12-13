@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, CalendarDays, Flag } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, CalendarDays, Flag } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
@@ -88,7 +88,7 @@ function FeaturePicker({ features, selected, onToggle, label }) {
   );
 }
 
-export default function ReleaseForms() {
+export default function ReleaseForms({ onBack = () => {} }) {
   const { token } = useAuth();
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -255,6 +255,14 @@ export default function ReleaseForms() {
 
   return (
     <div className="max-w-6xl mx-auto">
+      <button
+        type="button"
+        onClick={onBack}
+        className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
+      >
+        <ArrowLeft size={16} /> Back to roadmap
+      </button>
+
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-slate-900">Plan releases &amp; milestones</h1>
         <p className="text-sm text-slate-500 mt-1">

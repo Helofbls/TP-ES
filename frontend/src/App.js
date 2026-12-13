@@ -17,12 +17,27 @@ import UserStoriesPage from './components/stories/UserStoriesPage';
 import BacklogPage from './components/backlog/BacklogPage';
 //P12
 import TeamWorkspacePage from './components/team/TeamWorkspacePage';
+//P13
+import NotificationsPage from './components/notifications/NotificationsPage';
+//P14
+import PrioritizationPage from './components/prioritization/PrioritizationPage';
 //P16
 import ReleaseForms from './components/roadmap/ReleaseForms';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
-const PAGES = ['requests', 'team', 'backlog', 'roadmap', 'stories', 'releases', 'admin'];
+// 'releases' (P16) já não está no menu: abre-se pelos botões do Roadmap.
+const PAGES = [
+  'requests',
+  'prioritization',
+  'team',
+  'backlog',
+  'roadmap',
+  'stories',
+  'releases',
+  'notifications',
+  'admin',
+];
 
 const getPageFromHash = () => {
   const page = window.location.hash.replace('#', '');
@@ -103,20 +118,33 @@ const AppContent = () => {
     setRequestSubView('edit');
   };
 
+  // P13: a partir de uma notificação, vai para o ecrã dos pedidos e abre o detalhe
+  const openRequestFromNotification = (id) => {
+    handleNavigate('requests');
+    openRequestDetail(id);
+  };
+
   return (
     <Layout activePage={activePage} onNavigate={handleNavigate}>
       {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
+      ) : activePage === 'prioritization' ? (
+        <PrioritizationPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />
       ) : activePage === 'releases' ? (
-        <ReleaseForms />
+        <ReleaseForms onBack={() => handleNavigate('roadmap')} />
       ) : activePage === 'backlog' ? (
         <BacklogPage />
       ) : activePage === 'roadmap' ? (
-        <RoadmapPage />
+        <RoadmapPage onNavigate={handleNavigate} />
       ) : activePage === 'stories' ? (
         <UserStoriesPage />
+      ) : activePage === 'notifications' ? (
+        <NotificationsPage
+          onOpenRequest={openRequestFromNotification}
+          onOpenTeam={() => handleNavigate('team')}
+        />
       ) : requestSubView === 'create' ? (
         <FeatureRequestForm
           onBack={() => setRequestSubView('list')}
