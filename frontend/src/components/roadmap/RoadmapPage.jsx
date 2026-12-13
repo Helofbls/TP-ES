@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Flag, ListOrdered, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { CalendarDays, Flag, ListOrdered, Pencil, Plus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -10,6 +10,7 @@ const API_RELEASES_URL = `${API_BASE_URL}/releases/`;
 const API_MILESTONES_URL = `${API_BASE_URL}/milestones/`;
 const API_REQUESTS_URL = `${API_BASE_URL}/requests/`;
 const API_TEAMS_URL = `${API_BASE_URL}/teams/`;
+const API_ROADMAP_URL = `${API_BASE_URL}/roadmap/`; // dados da projeção (pontos que faltam, dias por sprint)
 
 // Só estes pedidos podem entrar no roadmap (a mesma regra do backend)
 const ROADMAP_FEATURE_STATUSES = ['approved', 'planned', 'in_progress', 'completed'];
@@ -113,6 +114,68 @@ const formatShort = (value) => {
 
 const formatRange = (start, end) => `${formatShort(start)} – ${formatShort(end)}`;
 
+// ---- Projeção e zoom (P15) ----
+const NORMAL_VELOCITY = 30; // pontos por sprint considerados "normais"
+const MIN_VELOCITY = 16;
+const MAX_VELOCITY = 40;
+const MIN_ZOOM = 50;
+const MAX_ZOOM = 200;
+const ZOOM_STEP = 25;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const daysBetween = (from, to) => Math.round((to - from) / DAY_MS);
+
+const formatDateObj = (date) =>
+  date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+// Data de fim projetada de uma release.
+// Com os dados de /api/roadmap/: pontos que faltam (desta release e das anteriores) ÷ velocidade
+// = nº de sprints, e cada sprint dura `sprintDays` dias. Sem esses dados, estima-se pelo progresso.
+// A velocidade do simulador não é guardada.
+const projectRelease = (release, velocity, info, sprintDays) => {
+  if (release.status === 'released') {
+    return { date: parseDate(release.target_date), slipDays: 0, health: 'done', label: 'Released' };
+  }
+  if (release.features.length === 0) {
+    return { date: parseDate(release.target_date), slipDays: 0, health: 'no_features', label: '—' };
+  }
+
+  const start = parseDate(release.start_date);
+  const target = parseDate(release.target_date);
+  const planned = Math.max(1, daysBetween(start, target));
+  const today = parseDate(todayISO());
+
+  let date;
+  if (info) {
+    const sprints = Math.ceil(info.cumulative_remaining_points / velocity);
+    date = addDays(today, sprints * sprintDays);
+  } else {
+    const remaining = Math.round((1 - release.progress / 100) * planned * (NORMAL_VELOCITY / velocity));
+    date = addDays(today > start ? today : start, remaining);
+  }
+  const slipDays = Math.max(0, daysBetween(target, date));
+
+  let health;
+  if (today > target) {
+    health = 'late';
+  } else if (info) {
+    // Em dia; em risco até uma sprint de atraso; atrasada acima disso
+    health = slipDays === 0 ? 'on_track' : slipDays <= sprintDays ? 'at_risk' : 'late';
+  } else {
+    health = release.health;
+    if (velocity !== NORMAL_VELOCITY) {
+      health = slipDays > planned * 0.15 ? 'at_risk' : 'on_track';
+    }
+  }
+
+  return {
+    date,
+    slipDays,
+    health,
+    label: slipDays > 0 ? `${formatDateObj(date)} (+${slipDays} d)` : 'on time',
+  };
+};
+
 // Quanto do prazo da release já passou (0–100%); o progresso só sobe com pedidos concluídos
 const elapsedPct = (release) => {
   const start = parseDate(release.start_date);
@@ -121,12 +184,13 @@ const elapsedPct = (release) => {
 };
 
 // Calcula as colunas visíveis e a posição (em %) de cada data na linha temporal
-const buildTimeline = (releases, milestones, scale) => {
+const buildTimeline = (releases, milestones, scale, extraDates = [], zoom = 100) => {
   const dates = [new Date()];
   releases.forEach((release) => {
     dates.push(parseDate(release.start_date), parseDate(release.target_date));
   });
   milestones.forEach((milestone) => dates.push(parseDate(milestone.target_date)));
+  extraDates.forEach((date) => dates.push(date));
 
   const min = new Date(Math.min(...dates));
   const max = new Date(Math.max(...dates));
@@ -153,7 +217,7 @@ const buildTimeline = (releases, milestones, scale) => {
     })),
     pct,
     todayPct: pct(new Date()),
-    minWidth: 220 + columns.length * SCALES[scale].columnWidth,
+    minWidth: Math.round(220 + columns.length * SCALES[scale].columnWidth * (zoom / 100)),
   };
 };
 
@@ -176,7 +240,8 @@ function HealthBadge({ health }) {
   );
 }
 
-export default function RoadmapPage() {
+// onNavigate: usado pelos botões "Milestone" e "Release" para abrir o ecrã de criação (P16)
+export default function RoadmapPage({ onNavigate = () => {} }) {
   const { token, user } = useAuth();
   // Planear releases e milestones: Product Owner ou administrador (igual ao backend)
   const canPlan = Boolean(user?.is_admin || user?.role === 'product_owner');
@@ -184,6 +249,7 @@ export default function RoadmapPage() {
   const [releases, setReleases] = useState([]);
   const [milestones, setMilestones] = useState([]);
   const [teams, setTeams] = useState([]);
+  const [overview, setOverview] = useState(null); // { sprintDays, defaultPoints, byId }
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -197,6 +263,8 @@ export default function RoadmapPage() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [velocity, setVelocity] = useState(NORMAL_VELOCITY); // só para simular, não é guardado
 
   // Pedido à API com o token; em caso de erro devolve a mensagem do backend
   const apiFetch = useCallback(
@@ -219,12 +287,22 @@ export default function RoadmapPage() {
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [releaseData, milestoneData] = await Promise.all([
+      const [releaseData, milestoneData, overviewData] = await Promise.all([
         apiFetch(API_RELEASES_URL),
         apiFetch(API_MILESTONES_URL),
+        apiFetch(API_ROADMAP_URL).catch(() => null), // sem isto a projeção usa o progresso
       ]);
       setReleases(toList(releaseData));
       setMilestones(toList(milestoneData));
+      setOverview(
+        overviewData && Array.isArray(overviewData.releases)
+          ? {
+              sprintDays: overviewData.sprint_days,
+              defaultPoints: overviewData.default_points,
+              byId: Object.fromEntries(overviewData.releases.map((r) => [r.id, r])),
+            }
+          : null
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -275,9 +353,25 @@ export default function RoadmapPage() {
     return milestones.filter((milestone) => milestone.release && ids.has(milestone.release));
   }, [milestones, visibleReleases, teamFilter]);
 
+  // Projeção de cada release à velocidade escolhida no simulador
+  const projections = useMemo(() => {
+    const map = {};
+    releases.forEach((release) => {
+      map[release.id] = projectRelease(release, velocity, overview?.byId[release.id], overview?.sprintDays ?? 14);
+    });
+    return map;
+  }, [releases, velocity, overview]);
+
   const timeline = useMemo(
-    () => buildTimeline(visibleReleases, visibleMilestones, scale),
-    [visibleReleases, visibleMilestones, scale]
+    () =>
+      buildTimeline(
+        visibleReleases,
+        visibleMilestones,
+        scale,
+        visibleReleases.map((release) => projections[release.id].date),
+        zoom
+      ),
+    [visibleReleases, visibleMilestones, scale, projections, zoom]
   );
 
   // Em que release está cada pedido (cada pedido só pode estar numa)
@@ -297,7 +391,7 @@ export default function RoadmapPage() {
     setConfirmDelete(false);
   };
 
-  // ---- Formulários ----
+  // ---- Formulários (só para editar; criar abre o ecrã P16) ----
   const openReleaseForm = (release = null) => {
     setFormError('');
     setForm({
@@ -499,10 +593,23 @@ export default function RoadmapPage() {
             <span className="text-slate-500">Dates: </span>
             {formatDate(release.start_date)} → {formatDate(release.target_date)}
           </p>
+          <p>
+            <span className="text-slate-500">Projected: </span>
+            {projections[release.id].label}
+          </p>
           <p className="flex items-center gap-2">
             <span className="text-slate-500">Health:</span>
-            <HealthBadge health={release.health} />
+            <HealthBadge health={projections[release.id].health} />
           </p>
+          {release.status !== 'released' && release.features.length > 0 && (
+            <p className="text-[11px] text-slate-400">
+              {overview?.byId[release.id]
+                ? `${overview.byId[release.id].cumulative_remaining_points} points remaining (this release and the ones before it), at ${velocity} points per sprint and ${overview.sprintDays} days per sprint.`
+                : `Projection assumes a velocity of ${velocity} points per sprint (normal = ${NORMAL_VELOCITY}).`}
+              {overview?.byId[release.id]?.unestimated_features > 0 &&
+                ` ${overview.byId[release.id].unestimated_features} request(s) without an estimate count as ${overview.defaultPoints} points each.`}
+            </p>
+          )}
         </div>
 
         <div>
@@ -620,6 +727,8 @@ export default function RoadmapPage() {
           const width = Math.max(right - left, 1.5);
           const isSelected = selectedRelease?.id === release.id;
           const range = formatRange(release.start_date, release.target_date);
+          const projection = projections[release.id];
+          const projEnd = timeline.pct(projection.date);
           return (
             <div key={release.id} className="grid grid-cols-[220px_1fr] border-b border-slate-100">
               <button
@@ -634,6 +743,9 @@ export default function RoadmapPage() {
                 {release.description && (
                   <p className="text-xs text-slate-400 truncate">{release.description}</p>
                 )}
+                <span className="mt-1 block">
+                  <HealthBadge health={projection.health} />
+                </span>
               </button>
               <div className="relative min-h-[64px]">
                 {/* Linhas das colunas, para se ver onde a barra começa e acaba */}
@@ -657,6 +769,20 @@ export default function RoadmapPage() {
                 >
                   {range}
                 </button>
+                {/* Atraso projetado: tracejado desde a data planeada até à data projetada */}
+                {projection.slipDays > 0 && projEnd > left + width && (
+                  <div
+                    className={`absolute top-1/2 -translate-y-1/2 h-8 rounded-r-md border-2 border-dashed ${
+                      projection.health === 'late'
+                        ? 'border-red-400 bg-red-100/60'
+                        : projection.health === 'at_risk'
+                          ? 'border-amber-400 bg-amber-100/60'
+                          : 'border-slate-300 bg-slate-100/60'
+                    }`}
+                    style={{ left: `${left + width}%`, width: `${projEnd - left - width}%` }}
+                    title={`Projected: ${projection.label}`}
+                  />
+                )}
               </div>
             </div>
           );
@@ -724,12 +850,13 @@ export default function RoadmapPage() {
             <span className="text-slate-600 truncate">{release.team_name || '—'}</span>
             <span className="text-slate-600">
               {formatDate(release.start_date)} → {formatDate(release.target_date)}
+              <span className="block text-xs text-slate-400">Projected: {projections[release.id].label}</span>
             </span>
             <span>
               <StatusChip status={release.status} />
             </span>
             <span>
-              <HealthBadge health={release.health} />
+              <HealthBadge health={projections[release.id].health} />
             </span>
           </button>
         ))}
@@ -918,10 +1045,10 @@ export default function RoadmapPage() {
         </div>
         {canPlan && (
           <div className="flex gap-2">
-            <Button type="button" variant="outline" onClick={() => openMilestoneForm()}>
+            <Button type="button" variant="outline" onClick={() => onNavigate('releases')}>
               <Flag /> Milestone
             </Button>
-            <Button type="button" onClick={() => openReleaseForm()} className="bg-blue-600 hover:bg-blue-700 text-white">
+            <Button type="button" onClick={() => onNavigate('releases')} className="bg-blue-600 hover:bg-blue-700 text-white">
               <Plus /> Release
             </Button>
           </div>
@@ -981,6 +1108,29 @@ export default function RoadmapPage() {
               ))}
             </div>
           )}
+          {view === 'timeline' && (
+            <div className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5" role="group" aria-label="Zoom">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z - ZOOM_STEP))}
+                disabled={zoom <= MIN_ZOOM}
+                aria-label="Zoom out"
+                className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+              >
+                <ZoomOut size={14} />
+              </button>
+              <span className="w-12 text-center text-xs font-medium text-slate-700">{zoom}%</span>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z + ZOOM_STEP))}
+                disabled={zoom >= MAX_ZOOM}
+                aria-label="Zoom in"
+                className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+              >
+                <ZoomIn size={14} />
+              </button>
+            </div>
+          )}
           {teamOptions.length > 0 && (
             <select
               aria-label="Filter by team"
@@ -1008,6 +1158,14 @@ export default function RoadmapPage() {
           <span className="flex items-center gap-1.5">
             <span className="w-px h-3 bg-red-400" /> Today
           </span>
+          {['on_track', 'at_risk', 'late'].map((key) => (
+            <span key={key} className="flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full ${HEALTH_STYLES[key].dot}`} /> {HEALTH_STYLES[key].label}
+            </span>
+          ))}
+          <span className="flex items-center gap-1.5">
+            <span className="w-4 h-2.5 rounded-sm border border-dashed border-amber-400 bg-amber-100" /> Projected delay
+          </span>
         </div>
       </div>
 
@@ -1019,6 +1177,9 @@ export default function RoadmapPage() {
               ? 'Create the first release with "Release" and add approved feature requests to it.'
               : 'The product team has not published any release on the roadmap yet.'}
           </p>
+          <Button type="button" variant="outline" onClick={() => onNavigate('backlog')} className="mt-4">
+            Go to Backlog
+          </Button>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -1035,6 +1196,42 @@ export default function RoadmapPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Simulador de velocidade (P15): só muda as projeções no ecrã, nada é guardado */}
+      {releases.length > 0 && (
+        <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900">Simulate velocity impact</h2>
+          <div className="flex flex-wrap items-center gap-4">
+            <label htmlFor="roadmap-velocity" className="text-xs font-medium text-slate-600">
+              Team velocity (points per sprint)
+            </label>
+            <span className="text-xs text-slate-400">{MIN_VELOCITY}</span>
+            <input
+              id="roadmap-velocity"
+              type="range"
+              min={MIN_VELOCITY}
+              max={MAX_VELOCITY}
+              step={1}
+              value={velocity}
+              onChange={(e) => setVelocity(Number(e.target.value))}
+              className="w-64 accent-blue-600"
+            />
+            <span className="text-xs text-slate-400">{MAX_VELOCITY}</span>
+            <span className="w-16 text-sm font-semibold text-slate-900">{velocity} pts</span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setVelocity(NORMAL_VELOCITY)}
+              disabled={velocity === NORMAL_VELOCITY}
+            >
+              Reset to {NORMAL_VELOCITY}
+            </Button>
+          </div>
+          <p className="text-xs text-slate-500">
+            Normal velocity is {NORMAL_VELOCITY} points. Lower values push projected dates out; nothing is saved.
+          </p>
+        </section>
       )}
 
       {form && renderForm()}
