@@ -21,6 +21,7 @@ import TeamWorkspacePage from './components/team/TeamWorkspacePage';
 import NotificationsPage from './components/notifications/NotificationsPage';
 //P14
 import PrioritizationPage from './components/prioritization/PrioritizationPage';
+import PrioritizationBoard from './components/prioritization/PrioritizationBoard';
 //P16
 import ReleaseForms from './components/roadmap/ReleaseForms';
 import DashboardPage from './components/dashboard/DashboardPage';
@@ -32,6 +33,7 @@ const PAGES = [
   'dashboard',
   'requests',
   'prioritization',
+  'prioritization-advanced', // arrastar, ordem IA e ROI
   'team',
   'backlog',
   'roadmap',
@@ -128,7 +130,7 @@ const AppContent = () => {
 
   return (
     <Layout
-      activePage={activePage}
+      activePage={activePage === 'prioritization-advanced' ? 'prioritization' : activePage}
       onNavigate={handleNavigate}
       onNewRequest={() => {
         handleNavigate('requests');
@@ -140,6 +142,8 @@ const AppContent = () => {
       ) : activePage === 'dashboard' ? (
         <DashboardPage />
       ) : activePage === 'prioritization' ? (
+        <PrioritizationBoard onOpenAdvanced={() => handleNavigate('prioritization-advanced')} />
+      ) : activePage === 'prioritization-advanced' ? (
         <PrioritizationPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />

@@ -1410,3 +1410,55 @@ class DashboardTests(APITestCase):
         self.assertEqual(data['releases'], [])
         response = self.client.get(reverse('dashboard'), {'period': 12})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class PrioritizationBoardTests(APITestCase):
+
+    def setUp(self):
+        self.po = CustomUser.objects.create_user(
+            email='po2@roadly.com', full_name='Maria Santos',
+            role='product_owner', password='PasswordForte123!'
+        )
+        self.team = Team.objects.create(name='Team A')
+        self.client.force_authenticate(self.po)
+
+    def make(self, title, **extra):
+        return FeatureRequest.objects.create(title=title, description='x', author=self.po, **extra)
+
+    def test_enviar_para_o_backlog_aprova_e_cria_story(self):
+        item = self.make('Export reports', assigned_team=self.team)
+        response = self.client.post(reverse('prioritization-backlog'), {'ids': [item.id]}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        item.refresh_from_db()
+        self.assertEqual(item.status, 'approved')
+        self.assertEqual(item.user_stories.count(), 1)
+        self.assertTrue(response.data['items'][0]['in_backlog'])
+
+    def test_sem_equipa_nao_vai_para_o_backlog(self):
+        item = self.make('Dark mode')
+        response = self.client.post(reverse('prioritization-backlog'), {'ids': [item.id]}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(UserStory.objects.count(), 0)
+
+    def test_juntar_pedidos_passa_os_votos(self):
+        source, target = self.make('Report emails'), self.make('Export reports')
+        source.votes.add(self.po)
+        response = self.client.post(
+            reverse('prioritization-merge'), {'source': source.id, 'target': target.id}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        source.refresh_from_db()
+        self.assertEqual(source.status, 'rejected')
+        self.assertEqual(target.votes.count(), 1)
+        self.assertEqual([i['id'] for i in response.data['items']], [target.id])
+
+    def test_cliente_nao_pode_juntar(self):
+        source, target = self.make('A'), self.make('B')
+        client = CustomUser.objects.create_user(
+            email='c2@roadly.com', full_name='Carla', role='customer', password='PasswordForte123!'
+        )
+        self.client.force_authenticate(client)
+        response = self.client.post(
+            reverse('prioritization-merge'), {'source': source.id, 'target': target.id}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
