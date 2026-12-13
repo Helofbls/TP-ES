@@ -12,7 +12,7 @@ Antes de escreveres qualquer linha de código, tens de criar a tua própria "ram
 
 ```bash
 # 1. Garante que tens a versão mais atualizada do código
-git pull origin master
+git pull origin main
 
 # 2. Cria uma branch nova para a funcionalidade que vais fazer
 git checkout -b nome-da-tua-branch
