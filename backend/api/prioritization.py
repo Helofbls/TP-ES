@@ -17,7 +17,11 @@ from rest_framework import permissions, serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import FeatureEstimate, FeatureRequest, PriorityRank
+from .models import (
+    AcceptanceCriterion, FeatureEstimate, FeatureRequest, FeatureRequestActivity,
+    PriorityRank, UserStory,
+)
+from .story_suggestions import suggest_stories
 
 IMPACT_SCORE = {'high': 30, 'medium': 20, 'low': 10}
 PLANNER_ROLES = ('product_owner', 'scrum_master')
@@ -58,6 +62,9 @@ def _serialize(fr):
         'votes': fr.vote_count,
         'status': fr.status,
         'status_display': fr.get_status_display(),
+        'category': fr.category,
+        'category_label': fr.get_category_display(),
+        'in_backlog': bool(fr.user_stories.all()),
         'position': rank.position if rank else None,
         'impact': impact,
         'story_points': points,
@@ -69,8 +76,9 @@ def _serialize(fr):
 
 def _queryset():
     return (
-        FeatureRequest.objects.exclude(status='completed')
+        FeatureRequest.objects.exclude(status__in=['completed', 'rejected'])
         .select_related('estimate__estimated_by', 'priority_rank')
+        .prefetch_related('user_stories')
         .annotate(vote_count=Count('votes', distinct=True))
     )
 
@@ -189,3 +197,82 @@ class AiSuggestionView(APIView):
                 ],
             }
         )
+
+
+def _is_planner(user):
+    return _is_admin(user) or user.role in PLANNER_ROLES
+
+
+def _log(feature, user, description):
+    FeatureRequestActivity.objects.create(feature_request=feature, actor=user, description=description)
+
+
+class SendToBacklogView(APIView):
+    """POST {"ids": [...]}: aprova os pedidos e cria a user story que aparece no Backlog."""
+    permission_classes = [CanPrioritize]
+
+    def post(self, request):
+        serializer = OrderSerializer(data={'order': request.data.get('ids', [])})
+        serializer.is_valid(raise_exception=True)
+        features = list(_queryset().filter(pk__in=serializer.validated_data['order']))
+
+        # O Backlog mostra as stories por equipa: sem equipa o pedido não aparecia lá
+        without_team = [f.title for f in features if not f.assigned_team_id]
+        if without_team:
+            return Response(
+                {'detail': 'Atribui primeiro uma equipa a: ' + ', '.join(without_team) + '.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        allowed_points = [value for value, _ in UserStory.POINT_CHOICES]
+        with transaction.atomic():
+            for feature in features:
+                if feature.status in ('new', 'under_review'):
+                    feature.status = 'approved'
+                    feature.save(update_fields=['status'])
+                    _log(feature, request.user, f'Status changed to Approved by {request.user.full_name}')
+                if feature.user_stories.all():
+                    continue  # já está no backlog
+                draft = suggest_stories(feature)[0]
+                estimate = getattr(feature, 'estimate', None)
+                points = estimate.story_points if estimate else None
+                story = UserStory.objects.create(
+                    feature_request=feature,
+                    role=draft['role'],
+                    goal=draft['goal'],
+                    benefit=draft['benefit'],
+                    story_points=points if points in allowed_points else None,
+                    is_suggested=True,
+                    created_by=request.user,
+                )
+                for order, text in enumerate(draft['criteria']):
+                    AcceptanceCriterion.objects.create(story=story, text=text, order=order)
+        return Response({'items': _items()})
+
+
+class MergeSerializer(serializers.Serializer):
+    source = serializers.IntegerField()
+    target = serializers.IntegerField()
+
+
+class MergeRequestsView(APIView):
+    """Junta um pedido repetido a outro: os votos passam e o repetido fica Rejected."""
+    permission_classes = [CanPrioritize]
+
+    def post(self, request):
+        if not _is_planner(request.user):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        serializer = MergeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if data['source'] == data['target']:
+            raise serializers.ValidationError('Choose two different requests.')
+        source = get_object_or_404(_queryset(), pk=data['source'])
+        target = get_object_or_404(_queryset(), pk=data['target'])
+        with transaction.atomic():
+            target.votes.add(*source.votes.all())
+            source.status = 'rejected'
+            source.save(update_fields=['status'])
+            _log(source, request.user, f'Merged into "{target.title}"'[:255])
+            _log(target, request.user, f'Merged with "{source.title}"'[:255])
+        return Response({'items': _items()})

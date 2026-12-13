@@ -23,6 +23,8 @@ from .prioritization import (
     FeatureEstimateView,
     PrioritizationListView,
     PrioritizationOrderView,
+    SendToBacklogView,
+    MergeRequestsView,
 )
 from .roadmap_overview import RoadmapOverviewView
 
@@ -50,6 +52,8 @@ urlpatterns = [
     path('auth/password-reset/confirm/', PasswordResetConfirmView.as_view(), name='auth_password_reset_confirm'),
     path('notification-preferences/', NotificationPreferenceView.as_view(), name='notification-preferences'),
     path('prioritization/', PrioritizationListView.as_view(), name='prioritization-list'),
+    path('prioritization/backlog/', SendToBacklogView.as_view(), name='prioritization-backlog'),
+    path('prioritization/merge/', MergeRequestsView.as_view(), name='prioritization-merge'),
     path('prioritization/order/', PrioritizationOrderView.as_view(), name='prioritization-order'),
     path('prioritization/<int:pk>/estimate/', FeatureEstimateView.as_view(), name='prioritization-estimate'),
     path('prioritization/ai-suggestion/', AiSuggestionView.as_view(), name='prioritization-ai-suggestion'),
