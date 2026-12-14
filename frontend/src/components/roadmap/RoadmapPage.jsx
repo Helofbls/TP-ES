@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Flag, ListOrdered, Pencil, Plus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { CalendarDays, Flag, GitBranch, ListOrdered, Pencil, Plus, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
