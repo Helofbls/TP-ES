@@ -5,6 +5,8 @@ import FeatureRequestList from './components/FeatureRequestList';
 import FeatureRequestForm from './components/FeatureRequestForm';
 import FeatureRequestDetail from './components/FeatureRequestDetail';
 import AdminUsersPage from './components/admin/AdminUsersPage';
+//P23
+import AdminWorkspacesPage from './components/admin/AdminWorkspacesPage';
 import Login from './components/auth/Login';
 import Register from './components/auth/Register';
 //P3
@@ -19,6 +21,8 @@ import BacklogPage from './components/backlog/BacklogPage';
 import TeamWorkspacePage from './components/team/TeamWorkspacePage';
 //P13
 import NotificationsPage from './components/notifications/NotificationsPage';
+//P24
+import ImpedimentsPage from './components/notifications/ImpedimentsPage';
 //P14
 import PrioritizationPage from './components/prioritization/PrioritizationPage';
 import PrioritizationBoard from './components/prioritization/PrioritizationBoard';
@@ -40,7 +44,9 @@ const PAGES = [
   'stories',
   'releases',
   'notifications',
+  'notifications-impediments', // P24: impedimentos e canais
   'admin',
+  'workspaces', // P23: workspaces (administração)
 ];
 
 const getPageFromHash = () => {
@@ -130,7 +136,9 @@ const AppContent = () => {
 
   return (
     <Layout
-      activePage={activePage === 'prioritization-advanced' ? 'prioritization' : activePage}
+      activePage={
+        { 'prioritization-advanced': 'prioritization', workspaces: 'admin', 'notifications-impediments': 'notifications' }[activePage] || activePage
+      }
       onNavigate={handleNavigate}
       onNewRequest={() => {
         handleNavigate('requests');
@@ -139,6 +147,10 @@ const AppContent = () => {
     >
       {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
+      ) : activePage === 'workspaces' && user.is_admin ? (
+        <AdminWorkspacesPage />
+      ) : activePage === 'notifications-impediments' ? (
+        <ImpedimentsPage onOpenRequest={openRequestFromNotification} />
       ) : activePage === 'dashboard' ? (
         <DashboardPage />
       ) : activePage === 'prioritization' ? (
