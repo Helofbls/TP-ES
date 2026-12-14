@@ -200,8 +200,10 @@ export default function AdminUsersPage() {
           </TabsTrigger>
           <TabsTrigger
             value="workspaces"
-            disabled
-            className="rounded-none pb-2.5 px-1 text-slate-400"
+            onClick={() => {
+              window.location.hash = 'workspaces'; // P23
+            }}
+            className="rounded-none pb-2.5 px-1 font-medium text-slate-500"
           >
             Workspaces
           </TabsTrigger>

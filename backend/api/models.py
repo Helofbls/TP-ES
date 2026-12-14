@@ -535,3 +535,64 @@ class PriorityRank(models.Model):
 
     def __str__(self):
         return f"#{self.position} {self.feature_request.title}"
+
+
+#--------------------------- P23 ------------------------------
+class WorkspaceSettings(models.Model):
+    """Definições extra de uma equipa quando é gerida como workspace (administração)."""
+    ESTIMATION_CHOICES = [
+        ('story_points', 'Story points'),
+        ('hours', 'Hours'),
+    ]
+    SPRINT_LENGTH_CHOICES = [(1, '1 week'), (2, '2 weeks'), (3, '3 weeks')]
+
+    team = models.OneToOneField(Team, on_delete=models.CASCADE, related_name='workspace_settings')
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    sprint_length_weeks = models.PositiveSmallIntegerField(choices=SPRINT_LENGTH_CHOICES, default=2)
+    estimation = models.CharField(max_length=20, choices=ESTIMATION_CHOICES, default='story_points')
+
+    def __str__(self):
+        return f"{self.team.name} ({'archived' if self.is_archived else 'active'})"
+
+
+#--------------------------- P24 ------------------------------
+class Impediment(models.Model):
+    """Um pedido marcado como bloqueado. Está aberto enquanto resolved_at estiver vazio."""
+    feature_request = models.ForeignKey(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='impediments'
+    )
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reported_impediments'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Blocked: {self.feature_request.title}"
+
+
+class AlertSettings(models.Model):
+    """Alertas de impedimentos e integrações externas de cada utilizador."""
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='alert_settings'
+    )
+    notify_impediments = models.BooleanField(default=True)
+    inapp_enabled = models.BooleanField(default=True)
+    slack_connected = models.BooleanField(default=False)
+    slack_channel = models.CharField(max_length=80, blank=True)
+    teams_connected = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Alertas de {self.user.full_name}"
