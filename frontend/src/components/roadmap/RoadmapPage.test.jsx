@@ -8,6 +8,9 @@ jest.mock('../../context/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
 
+// A vista de dependências tem os seus próprios pedidos e testes; aqui fica de fora
+jest.mock('./DependenciesView', () => () => null);
+
 const EXPORT_PDF = { id: 5, title: 'Export reports to PDF', status: 'approved', status_label: 'Approved' };
 const DARK_MODE = { id: 6, title: 'Dark mode', status: 'completed', status_label: 'Completed' };
 const KEYBOARD = { id: 7, title: 'Keyboard shortcuts', status: 'approved', status_label: 'Approved' };
@@ -59,18 +62,38 @@ const mockApi = ({ saveResponse } = {}) => {
 
 const asUser = (user) => useAuth.mockReturnValue({ token: 'abc', user });
 
+// A página abre na vista "Dependencies"; a timeline e a lista estão atrás destes botões
+const goToView = (name) => fireEvent.click(screen.getByRole('button', { name }));
+
+const renderTimeline = (props = {}) => {
+  render(<RoadmapPage {...props} />);
+  goToView('Timeline');
+};
+
 // Abre o formulário de edição da release (a criação é feita noutro ecrã, P16)
 const openEditForm = async () => {
+  goToView('Timeline');
   fireEvent.click(await screen.findByRole('button', { name: 'Release Spring release' }));
   fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
 };
 
 describe('Roadmap (P10)', () => {
-  test('Cenário 1: cliente vê releases e milestones, sem botões de planeamento', async () => {
+  test('Abre na vista de dependências por defeito', async () => {
     mockApi();
     asUser({ id: 20, role: 'customer', is_admin: false });
 
     render(<RoadmapPage />);
+
+    expect(screen.getByRole('button', { name: 'Dependencies' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Product roadmap')).not.toBeInTheDocument();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  });
+
+  test('Cenário 1: cliente vê releases e milestones, sem botões de planeamento', async () => {
+    mockApi();
+    asUser({ id: 20, role: 'customer', is_admin: false });
+
+    renderTimeline();
 
     expect(await screen.findByRole('button', { name: 'Release Spring release' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Milestone Beta launch' })).toBeInTheDocument();
@@ -81,7 +104,7 @@ describe('Roadmap (P10)', () => {
     mockApi();
     asUser({ id: 20, role: 'customer', is_admin: false });
 
-    render(<RoadmapPage />);
+    renderTimeline();
     fireEvent.click(await screen.findByRole('button', { name: 'Release Spring release' }));
 
     expect(screen.getByText('1 of 2 requests completed')).toBeInTheDocument();
@@ -95,7 +118,7 @@ describe('Roadmap (P10)', () => {
     asUser({ id: 21, role: 'product_owner', is_admin: false });
     const onNavigate = jest.fn();
 
-    render(<RoadmapPage onNavigate={onNavigate} />);
+    renderTimeline({ onNavigate });
     fireEvent.click(await screen.findByRole('button', { name: /Release$/ }));
 
     expect(onNavigate).toHaveBeenCalledWith('releases');
@@ -147,8 +170,7 @@ describe('Roadmap (P10)', () => {
     asUser({ id: 20, role: 'customer', is_admin: false });
 
     render(<RoadmapPage />);
-    await screen.findByRole('button', { name: 'Release Spring release' });
-    fireEvent.click(screen.getByRole('button', { name: /Release list/ }));
+    goToView('Release list');
 
     // O cabeçalho "Dates" só existe na vista em lista
     await waitFor(() => expect(screen.getByText('Dates')).toBeInTheDocument());
@@ -159,7 +181,7 @@ describe('Roadmap (P10)', () => {
     mockApi();
     asUser({ id: 20, role: 'customer', is_admin: false });
 
-    render(<RoadmapPage />);
+    renderTimeline();
     const bar = await screen.findByRole('button', { name: 'Release Spring release' });
     // A barra mostra as datas de início e fim, não a percentagem
     expect(bar).toHaveTextContent('01 Dec');
