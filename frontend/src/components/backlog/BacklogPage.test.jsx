@@ -43,6 +43,12 @@ const mockApi = () => {
 
 const asUser = (user) => useAuth.mockReturnValue({ token: 'abc', user });
 
+// A página abre no separador "Search & filters"; as sprints estão em "Sprint board"
+const renderSprintBoard = () => {
+  render(<BacklogPage />);
+  fireEvent.click(screen.getByRole('button', { name: /sprint board/i }));
+};
+
 describe('Backlog & sprints (P9)', () => {
   beforeEach(() => mockApi());
 
@@ -53,9 +59,16 @@ describe('Backlog & sprints (P9)', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  test('Cenário 2: mostra o backlog, a sprint ativa e a capacidade', async () => {
+  test('Abre no separador de pesquisa por defeito', async () => {
     asUser({ id: 2, role: 'scrum_master', is_admin: false });
     render(<BacklogPage />);
+    expect(await screen.findByText('Backlog search & filters')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /New sprint/i })).not.toBeInTheDocument();
+  });
+
+  test('Cenário 2: mostra o backlog, a sprint ativa e a capacidade', async () => {
+    asUser({ id: 2, role: 'scrum_master', is_admin: false });
+    renderSprintBoard();
     expect(await screen.findByText('I want to use dark mode')).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
     expect(screen.getByText('Capacity: 3 / 10 pts')).toBeInTheDocument();
@@ -64,7 +77,7 @@ describe('Backlog & sprints (P9)', () => {
 
   test('Cenário 3: o Scrum Master põe uma story na sprint', async () => {
     asUser({ id: 2, role: 'scrum_master', is_admin: false });
-    render(<BacklogPage />);
+    renderSprintBoard();
     fireEvent.click(await screen.findByRole('button', { name: /Add to Sprint 1/i }));
     await waitFor(() => expect(screen.getByText('Capacity: 8 / 10 pts')).toBeInTheDocument());
     expect(global.fetch).toHaveBeenCalledWith(
@@ -75,7 +88,7 @@ describe('Backlog & sprints (P9)', () => {
 
   test('Cenário 4: o developer move a story no quadro mas não planeia', async () => {
     asUser({ id: 3, role: 'developer', is_admin: false });
-    render(<BacklogPage />);
+    renderSprintBoard();
     fireEvent.click(await screen.findByRole('button', { name: 'Move US-22 forward' }));
     await waitFor(() =>
       expect(within(screen.getByLabelText('In progress')).getByText('I want to switch theme')).toBeInTheDocument()
@@ -86,7 +99,7 @@ describe('Backlog & sprints (P9)', () => {
 
   test('Cenário 5: criar uma sprint nova', async () => {
     asUser({ id: 2, role: 'scrum_master', is_admin: false });
-    render(<BacklogPage />);
+    renderSprintBoard();
     // Espera que as sprints carreguem, senão o nome sugerido ainda é "Sprint 1"
     await screen.findByText('Active');
     fireEvent.click(screen.getByRole('button', { name: /New sprint/i }));
