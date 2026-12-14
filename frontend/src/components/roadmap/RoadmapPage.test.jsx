@@ -44,11 +44,10 @@ const jsonResponse = (data, status = 200) =>
   Promise.resolve({ ok: status < 400, status, json: async () => data });
 
 // Simula a API: responde conforme o endereço e o método do pedido
-const mockApi = ({ createResponse } = {}) => {
+const mockApi = ({ saveResponse } = {}) => {
   global.fetch = jest.fn((url, options = {}) => {
-    const method = options.method || 'GET';
-    if (url.endsWith('/releases/') && method === 'POST') {
-      return createResponse || jsonResponse({ ...RELEASE, id: 2, name: 'Autumn release', version: '1.3.0' }, 201);
+    if (url.endsWith('/releases/1/') && options.method === 'PATCH') {
+      return saveResponse || jsonResponse({ ...RELEASE, name: 'Autumn release', version: '1.3.0' });
     }
     if (url.endsWith('/releases/')) return jsonResponse([RELEASE]);
     if (url.endsWith('/milestones/')) return jsonResponse([MILESTONE]);
@@ -59,6 +58,12 @@ const mockApi = ({ createResponse } = {}) => {
 };
 
 const asUser = (user) => useAuth.mockReturnValue({ token: 'abc', user });
+
+// Abre o formulário de edição da release (a criação é feita noutro ecrã, P16)
+const openEditForm = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Release Spring release' }));
+  fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
+};
 
 describe('Roadmap (P10)', () => {
   test('Cenário 1: cliente vê releases e milestones, sem botões de planeamento', async () => {
@@ -85,42 +90,50 @@ describe('Roadmap (P10)', () => {
     expect(screen.queryByRole('button', { name: /Edit/i })).not.toBeInTheDocument();
   });
 
-  test('Cenário 3: Product Owner cria uma release com pedidos aprovados', async () => {
+  test('Cenário 3: o botão Release abre o ecrã de criação', async () => {
+    mockApi();
+    asUser({ id: 21, role: 'product_owner', is_admin: false });
+    const onNavigate = jest.fn();
+
+    render(<RoadmapPage onNavigate={onNavigate} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Release$/ }));
+
+    expect(onNavigate).toHaveBeenCalledWith('releases');
+  });
+
+  test('Cenário 3b: Product Owner edita uma release e junta um pedido aprovado', async () => {
     mockApi();
     asUser({ id: 21, role: 'product_owner', is_admin: false });
 
     render(<RoadmapPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Release$/ }));
+    await openEditForm();
 
     fireEvent.change(screen.getByLabelText(/Name/), { target: { value: 'Autumn release' } });
     fireEvent.change(screen.getByLabelText(/Version/), { target: { value: '1.3.0' } });
     fireEvent.change(screen.getByLabelText(/Planned date/), { target: { value: '2027-06-30' } });
 
-    // Os pedidos que já estão noutra release ficam bloqueados; os "New" nem aparecem
-    expect(await screen.findByLabelText(/Export reports to PDF/)).toBeDisabled();
+    // Os pedidos "New" não podem entrar no roadmap
+    fireEvent.click(await screen.findByLabelText(/Keyboard shortcuts/));
     expect(screen.queryByText('Old idea')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/Keyboard shortcuts/));
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Release "Autumn release" saved.')).toBeInTheDocument();
-    const postCall = global.fetch.mock.calls.find(([, options]) => options?.method === 'POST');
-    expect(JSON.parse(postCall[1].body)).toMatchObject({
+    const patchCall = global.fetch.mock.calls.find(([, options]) => options?.method === 'PATCH');
+    expect(JSON.parse(patchCall[1].body)).toMatchObject({
       name: 'Autumn release',
       version: '1.3.0',
       target_date: '2027-06-30',
-      feature_ids: [7],
+      feature_ids: [5, 6, 7],
     });
   });
 
   test('Cenário 4: erro do backend aparece no formulário', async () => {
-    mockApi({ createResponse: jsonResponse({ target_date: ['A data não pode estar no passado.'] }, 400) });
+    mockApi({ saveResponse: jsonResponse({ target_date: ['A data não pode estar no passado.'] }, 400) });
     asUser({ id: 21, role: 'product_owner', is_admin: false });
 
     render(<RoadmapPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Release$/ }));
-    fireEvent.change(screen.getByLabelText(/Name/), { target: { value: 'Old release' } });
-    fireEvent.change(screen.getByLabelText(/Version/), { target: { value: '0.9.0' } });
+    await openEditForm();
     fireEvent.change(screen.getByLabelText(/Planned date/), { target: { value: '2020-01-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 

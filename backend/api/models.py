@@ -54,6 +54,7 @@ class FeatureRequest(models.Model):
         ('planned', 'Planned'),
         ('in_progress', 'In progress'),
         ('completed', 'Completed'),
+        ('rejected', 'Rejected'),
     ]
 
     CATEGORY_CHOICES = [
@@ -162,6 +163,7 @@ class FeatureRequestActivity(models.Model):
     def __str__(self):
         return self.description
 
+
 class Team(models.Model):
     name = models.CharField(max_length=80, unique=True)
     description = models.CharField(max_length=255, blank=True)
@@ -171,11 +173,11 @@ class Team(models.Model):
         blank=True
     )
     created_by = models.ForeignKey(
-            settings.AUTH_USER_MODEL,
-            on_delete=models.SET_NULL,
-            null=True,
-            blank=True,
-            related_name='created_teams'
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_teams'
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -201,7 +203,8 @@ class TeamMessage(models.Model):
 
     def __str__(self):
         return f"{self.author.full_name} em {self.team.name}"
-    
+
+
 class TeamInvitation(models.Model):
     STATUS_CHOICES = [
         ('pending', 'Pending'),
@@ -230,7 +233,6 @@ class TeamInvitation(models.Model):
     class Meta:
         ordering = ['-created_at']
         constraints = [
-            # Uma pessoa só pode ter um convite pendente de cada vez para a mesma equipa
             models.UniqueConstraint(
                 fields=['team', 'invited_user'],
                 condition=models.Q(status='pending'),
@@ -240,6 +242,7 @@ class TeamInvitation(models.Model):
 
     def __str__(self):
         return f"{self.invited_user.full_name} -> {self.team.name} ({self.status})"
+
 
 class TeamActivity(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='activities')
@@ -285,6 +288,7 @@ class TeamFile(models.Model):
     def __str__(self):
         return self.name
 
+
 #--------------------------- P10 ------------------------------
 class Release(models.Model):
     STATUS_CHOICES = [
@@ -317,10 +321,10 @@ class Release(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['target_date']
+        ordering = ['target_date', 'name']
 
     def __str__(self):
-        return f"{self.name} ({self.version})"
+        return f"{self.version} - {self.name}"
 
 
 class Milestone(models.Model):
@@ -329,7 +333,7 @@ class Milestone(models.Model):
     target_date = models.DateField()
     release = models.ForeignKey(
         Release,
-        on_delete=models.SET_NULL,
+        on_delete=models.CASCADE,
         null=True,
         blank=True,
         related_name='milestones'
@@ -345,10 +349,65 @@ class Milestone(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['target_date']
+        ordering = ['target_date', 'title']
 
     def __str__(self):
         return self.title
+
+
+class Notification(models.Model):
+    KIND_CHOICES = [
+        ('mention', 'Mention'),
+        ('status', 'Status change'),
+        ('comment', 'Comment'),
+    ]
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='notifications'
+    )
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    text = models.CharField(max_length=255)
+    feature_request = models.ForeignKey(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='notifications'
+    )
+    team = models.ForeignKey(
+        Team,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='notifications'
+    )
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['recipient', 'is_read'])]
+
+    def __str__(self):
+        return f"{self.recipient.full_name}: {self.text}"
+
+
+class NotificationPreference(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='notification_preferences'
+    )
+    email_enabled = models.BooleanField(default=True)
+    notify_mentions = models.BooleanField(default=True)
+    notify_status = models.BooleanField(default=True)
+    weekly_digest = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Preferências de {self.user.full_name}"
+
 
 #--------------------------- P11 ------------------------------
 class UserStory(models.Model):
@@ -445,6 +504,117 @@ class Sprint(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.team.name})"
+
+
+class FeatureEstimate(models.Model):
+    IMPACT_CHOICES = [
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+    ]
+
+    feature_request = models.OneToOneField(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='estimate'
+    )
+    impact = models.CharField(max_length=10, choices=IMPACT_CHOICES)
+    story_points = models.PositiveSmallIntegerField()
+    estimated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='feature_estimates'
+    )
+    estimated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.feature_request.title}: {self.story_points} SP ({self.impact})"
+
+
+class PriorityRank(models.Model):
+    feature_request = models.OneToOneField(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='priority_rank'
+    )
+    position = models.PositiveIntegerField()
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+'
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['position']
+
+    def __str__(self):
+        return f"#{self.position} {self.feature_request.title}"
+
+
+#--------------------------- P23 ------------------------------
+class WorkspaceSettings(models.Model):
+    """Definições extra de uma equipa quando é gerida como workspace (administração)."""
+    ESTIMATION_CHOICES = [
+        ('story_points', 'Story points'),
+        ('hours', 'Hours'),
+    ]
+    SPRINT_LENGTH_CHOICES = [(1, '1 week'), (2, '2 weeks'), (3, '3 weeks')]
+
+    team = models.OneToOneField(Team, on_delete=models.CASCADE, related_name='workspace_settings')
+    is_archived = models.BooleanField(default=False)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    sprint_length_weeks = models.PositiveSmallIntegerField(choices=SPRINT_LENGTH_CHOICES, default=2)
+    estimation = models.CharField(max_length=20, choices=ESTIMATION_CHOICES, default='story_points')
+
+    def __str__(self):
+        return f"{self.team.name} ({'archived' if self.is_archived else 'active'})"
+
+
+#--------------------------- P24 ------------------------------
+class Impediment(models.Model):
+    """Um pedido marcado como bloqueado. Está aberto enquanto resolved_at estiver vazio."""
+    feature_request = models.ForeignKey(
+        FeatureRequest,
+        on_delete=models.CASCADE,
+        related_name='impediments'
+    )
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reported_impediments'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Blocked: {self.feature_request.title}"
+
+
+class AlertSettings(models.Model):
+    """Alertas de impedimentos e integrações externas de cada utilizador."""
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='alert_settings'
+    )
+    notify_impediments = models.BooleanField(default=True)
+    inapp_enabled = models.BooleanField(default=True)
+    slack_connected = models.BooleanField(default=False)
+    slack_channel = models.CharField(max_length=80, blank=True)
+    teams_connected = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Alertas de {self.user.full_name}"
 
 
 #.............P18.................

@@ -5,18 +5,30 @@ import FeatureRequestList from './components/FeatureRequestList';
 import FeatureRequestForm from './components/FeatureRequestForm';
 import FeatureRequestDetail from './components/FeatureRequestDetail';
 import AdminUsersPage from './components/admin/AdminUsersPage';
+//P23
+import AdminWorkspacesPage from './components/admin/AdminWorkspacesPage';
 import Login from './components/auth/Login';
 import Register from './components/auth/Register';
 //P3
 import ForgotPassword from './components/auth/ForgotPassword';
 import ResetPassword from './components/auth/ResetPassword';
-//P12
-import TeamWorkspacePage from './components/team/TeamWorkspacePage';
 //P10
 import RoadmapPage from './components/roadmap/RoadmapPage';
 //P11
 import UserStoriesPage from './components/stories/UserStoriesPage';
 import BacklogPage from './components/backlog/BacklogPage';
+//P12
+import TeamWorkspacePage from './components/team/TeamWorkspacePage';
+//P13
+import NotificationsPage from './components/notifications/NotificationsPage';
+//P24
+import ImpedimentsPage from './components/notifications/ImpedimentsPage';
+//P14
+import PrioritizationPage from './components/prioritization/PrioritizationPage';
+import PrioritizationBoard from './components/prioritization/PrioritizationBoard';
+//P16
+import ReleaseForms from './components/roadmap/ReleaseForms';
+import DashboardPage from './components/dashboard/DashboardPage';
 
 //P17
 import DashboardPage from './components/dashboard/DashboardPage';
@@ -26,10 +38,22 @@ import MyWorkPage from './components/work/MyWorkPage';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
-
-
-
-const PAGES = ['my-work','dashboard','requests', 'team', 'backlog', 'roadmap', 'stories', 'admin'];
+// 'releases' (P16) já não está no menu: abre-se pelos botões do Roadmap.
+const PAGES = [
+  'dashboard',
+  'requests',
+  'prioritization',
+  'prioritization-advanced', // arrastar, ordem IA e ROI
+  'team',
+  'backlog',
+  'roadmap',
+  'stories',
+  'releases',
+  'notifications',
+  'notifications-impediments', // P24: impedimentos e canais
+  'admin',
+  'workspaces', // P23: workspaces (administração)
+];
 
 const getPageFromHash = () => {
   const page = window.location.hash.replace('#', '');
@@ -110,20 +134,50 @@ const AppContent = () => {
     setRequestSubView('edit');
   };
 
+  // P13: a partir de uma notificação, vai para o ecrã dos pedidos e abre o detalhe
+  const openRequestFromNotification = (id) => {
+    handleNavigate('requests');
+    openRequestDetail(id);
+  };
+
   return (
-    <Layout activePage={activePage} onNavigate={handleNavigate}>
-            {activePage === 'dashboard' ? (
-        <DashboardPage />
-      ) :activePage === 'admin' && user.is_admin ? (
+    <Layout
+      activePage={
+        { 'prioritization-advanced': 'prioritization', workspaces: 'admin', 'notifications-impediments': 'notifications' }[activePage] || activePage
+      }
+      onNavigate={handleNavigate}
+      onNewRequest={() => {
+        handleNavigate('requests');
+        setRequestSubView('create');
+      }}
+    >
+      {activePage === 'admin' && user.is_admin ? (
         <AdminUsersPage />
+      ) : activePage === 'workspaces' && user.is_admin ? (
+        <AdminWorkspacesPage />
+      ) : activePage === 'notifications-impediments' ? (
+        <ImpedimentsPage onOpenRequest={openRequestFromNotification} />
+      ) : activePage === 'dashboard' ? (
+        <DashboardPage />
+      ) : activePage === 'prioritization' ? (
+        <PrioritizationBoard onOpenAdvanced={() => handleNavigate('prioritization-advanced')} />
+      ) : activePage === 'prioritization-advanced' ? (
+        <PrioritizationPage />
       ) : activePage === 'team' ? (
         <TeamWorkspacePage />
+      ) : activePage === 'releases' ? (
+        <ReleaseForms onBack={() => handleNavigate('roadmap')} />
       ) : activePage === 'backlog' ? (
         <BacklogPage />
       ) : activePage === 'roadmap' ? (
-        <RoadmapPage />
+        <RoadmapPage onNavigate={handleNavigate} />
       ) : activePage === 'stories' ? (
         <UserStoriesPage />
+      ) : activePage === 'notifications' ? (
+        <NotificationsPage
+          onOpenRequest={openRequestFromNotification}
+          onOpenTeam={() => handleNavigate('team')}
+        />
         ) : activePage === 'stories' ? (
         <UserStoriesPage />
       ) : activePage === 'my-work' ? (

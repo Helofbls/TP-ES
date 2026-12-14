@@ -214,7 +214,7 @@ class UserManagementViewSet(viewsets.ModelViewSet):
             for user in active_users
         ]
         return Response(data)
-    
+
 
 class FeatureRequestViewSet(viewsets.ModelViewSet):
     queryset = FeatureRequest.objects.all().order_by('-created_at')
@@ -339,7 +339,6 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
         comment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    
     @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated])
     def activity(self, request, pk=None):
         feature_request = self.get_object()
@@ -347,12 +346,14 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
         serializer = FeatureRequestActivitySerializer(activities_qs, many=True)
         return Response(serializer.data)
 
-    
+
 #P3
 class PasswordResetRateThrottle(AnonRateThrottle):
     # Máximo de 5 pedidos de recuperação por hora, por endereço IP
     scope = 'password_reset'
     rate = '5/hour'
+
+
 class PasswordResetRequestView(generics.GenericAPIView):
     permission_classes = [permissions.AllowAny]
     serializer_class = PasswordResetRequestSerializer
@@ -381,7 +382,7 @@ class PasswordResetRequestView(generics.GenericAPIView):
                 recipient_list=[user.email],
             )
             if settings.DEBUG:
-            # Em desenvolvimento o email aparece codificado no terminal; isto mostra o link limpo
+                # Em desenvolvimento o email aparece codificado no terminal; isto mostra o link limpo
                 print(f'\n[DEV] Link de recuperação para {user.email}:\n{link}\n')
 
         # Mesma resposta exista o email ou não
@@ -401,6 +402,7 @@ class PasswordResetConfirmView(generics.GenericAPIView):
         user.save()
 
         return Response({'detail': 'Palavra-passe alterada com sucesso.'})
+
 
 #--------------------------- P12 ------------------------------
 MAX_TEAM_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -720,6 +722,7 @@ class MyTeamInvitationViewSet(viewsets.ReadOnlyModelViewSet):
         self._respond('declined')
         return Response({'detail': 'Convite recusado.'})
 
+
 #--------------------------- P10 ------------------------------
 class IsProductOwnerOrReadOnly(permissions.BasePermission):
     message = 'Só o Product Owner ou um administrador pode planear releases e milestones.'
@@ -757,6 +760,7 @@ class MilestoneViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
 
 #--------------------------- P11 ------------------------------
 STORY_MANAGER_ROLES = ['product_owner', 'scrum_master']
