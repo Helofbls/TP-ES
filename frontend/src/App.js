@@ -29,9 +29,9 @@ import PrioritizationBoard from './components/prioritization/PrioritizationBoard
 //P16
 import ReleaseForms from './components/roadmap/ReleaseForms';
 
-
 //P17
 import DashboardPage from './components/dashboard/DashboardPage';
+import AnalyticsPage from './components/analytics/AnalyticsPage';
 
 //P19
 import MyWorkPage from './components/work/MyWorkPage';
@@ -42,6 +42,7 @@ import MyWorkPage from './components/work/MyWorkPage';
 const PAGES = [
   'my-work',
   'dashboard',
+  'analytics', // P17
   'requests',
   'prioritization',
   'prioritization-advanced', // arrastar, ordem IA e ROI
@@ -144,7 +145,7 @@ const AppContent = () => {
   return (
     <Layout
       activePage={
-        { 'prioritization-advanced': 'prioritization', workspaces: 'admin', 'notifications-impediments': 'notifications' }[activePage] || activePage
+        { 'prioritization-advanced': 'prioritization', analytics: 'dashboard', workspaces: 'admin', 'notifications-impediments': 'notifications' }[activePage] || activePage
       }
       onNavigate={handleNavigate}
       onNewRequest={() => {
@@ -159,7 +160,9 @@ const AppContent = () => {
       ) : activePage === 'notifications-impediments' ? (
         <ImpedimentsPage onOpenRequest={openRequestFromNotification} />
       ) : activePage === 'dashboard' ? (
-        <DashboardPage />
+        <DashboardPage onOpenAnalytics={() => handleNavigate('analytics')} />
+      ) : activePage === 'analytics' ? (
+        <AnalyticsPage />
       ) : activePage === 'prioritization' ? (
         <PrioritizationBoard onOpenAdvanced={() => handleNavigate('prioritization-advanced')} />
       ) : activePage === 'prioritization-advanced' ? (
