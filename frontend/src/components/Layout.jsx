@@ -27,7 +27,7 @@ const NAV_ITEMS = [
   { label: 'User Stories', icon: FileText, page: 'stories' },
   { label: 'Team workspace', icon: Users, page: 'team' },
   { label: 'Notifications', icon: Bell, page: 'notifications' },
-  { label: 'My Work', icon: SquareCheckBig },
+  { label: 'My Work', icon: SquareCheckBig, page:'my-work' },
   { label: 'Administration', icon: Shield, page: 'admin', adminOnly: true },
 ];
 

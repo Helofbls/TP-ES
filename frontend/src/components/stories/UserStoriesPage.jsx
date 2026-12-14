@@ -3,6 +3,7 @@ import { ArrowRight, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import CodeTraceabilityView from './CodeTraceabilityView';
 
 const API_BASE_URL = 'http://localhost:8000/api';
 const API_STORIES_URL = `${API_BASE_URL}/user-stories/`;
@@ -72,6 +73,8 @@ export default function UserStoriesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const [showTraceability, setShowTraceability] = useState(false);
+  const [pendingStoryId, setPendingStoryId] = useState(null);
   const [selectedId, setSelectedId] = useState(null); // id da story, ou 'new'
   const [draft, setDraft] = useState(null);
   const [newCriterion, setNewCriterion] = useState('');
@@ -133,6 +136,20 @@ export default function UserStoriesPage() {
     if (requestId) loadStories(requestId);
     else setStories([]);
   }, [requestId, loadStories]);
+
+  // Abre automaticamente a story escolhida a partir de "Open the full user story"
+  useEffect(() => {
+    if (!pendingStoryId || !stories.length) return;
+    const match = stories.find((story) => story.id === pendingStoryId);
+    if (match) {
+      setSelectedId(match.id);
+      setDraft(draftFromStory(match));
+      setNewCriterion('');
+      setConfirmDelete(false);
+      setError('');
+      setPendingStoryId(null);
+    }
+  }, [pendingStoryId, stories]);
 
   // A mensagem de sucesso desaparece sozinha
   useEffect(() => {
@@ -309,6 +326,22 @@ export default function UserStoriesPage() {
 
   if (loading) {
     return <div className="text-sm text-slate-500">A carregar user stories...</div>;
+  }
+
+  if (showTraceability) {
+    return (
+      <CodeTraceabilityView
+        initialStoryId={selectedId && selectedId !== 'new' ? selectedId : stories[0]?.id ?? null}
+        onBack={() => setShowTraceability(false)}
+        onOpenFullStory={(storyDetail) => {
+          setShowTraceability(false);
+          setPendingStoryId(storyDetail.id);
+          if (storyDetail.feature_request_id && String(storyDetail.feature_request_id) !== String(requestId)) {
+            setRequestId(String(storyDetail.feature_request_id));
+          }
+        }}
+      />
+    );
   }
 
   const metCount = draft ? draft.criteria.filter((item) => item.is_met).length : 0;
@@ -523,6 +556,14 @@ export default function UserStoriesPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">User stories</h1>
         <p className="text-sm text-slate-500 mt-1">Generated from a feature request, then refined by the team.</p>
+        <button
+          type="button"
+          onClick={() => setShowTraceability(true)}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-stone-200/75 hover:bg-stone-200 px-4 py-1.5 text-xs font-semibold text-slate-800 transition-colors"
+        >
+          <span>Code traceability</span>
+          <ArrowRight size={14} />
+        </button>
       </div>
 
       {error && (

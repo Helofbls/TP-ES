@@ -28,12 +28,19 @@ import PrioritizationPage from './components/prioritization/PrioritizationPage';
 import PrioritizationBoard from './components/prioritization/PrioritizationBoard';
 //P16
 import ReleaseForms from './components/roadmap/ReleaseForms';
+
+
+//P17
 import DashboardPage from './components/dashboard/DashboardPage';
+
+//P19
+import MyWorkPage from './components/work/MyWorkPage';
 
 // Páginas que podem ficar guardadas no endereço (#team, #admin...).
 // Quem criar uma página nova acrescenta-a aqui.
 // 'releases' (P16) já não está no menu: abre-se pelos botões do Roadmap.
 const PAGES = [
+  'my-work',
   'dashboard',
   'requests',
   'prioritization',
@@ -172,6 +179,10 @@ const AppContent = () => {
           onOpenRequest={openRequestFromNotification}
           onOpenTeam={() => handleNavigate('team')}
         />
+        ) : activePage === 'stories' ? (
+        <UserStoriesPage />
+      ) : activePage === 'my-work' ? (
+        <MyWorkPage />
       ) : requestSubView === 'create' ? (
         <FeatureRequestForm
           onBack={() => setRequestSubView('list')}

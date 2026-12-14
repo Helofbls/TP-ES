@@ -50,6 +50,7 @@ class FeatureRequest(models.Model):
         ('new', 'New'),
         ('under_review', 'Under review'),
         ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
         ('planned', 'Planned'),
         ('in_progress', 'In progress'),
         ('completed', 'Completed'),
@@ -84,6 +85,7 @@ class FeatureRequest(models.Model):
     attachment = models.FileField(upload_to='attachments/', null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='new')
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -412,6 +414,7 @@ class UserStory(models.Model):
     STATUS_CHOICES = [
         ('todo', 'To do'),
         ('in_progress', 'In progress'),
+        ('in_review', 'In review'),
         ('done', 'Done'),
     ]
     # Pontos na escala de Fibonacci, a mais usada em Scrum
@@ -436,6 +439,22 @@ class UserStory(models.Model):
         blank=True,
         related_name='stories'
     )
+
+    assigned_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_stories'
+    )
+
+    depends_on = models.ManyToManyField(
+        'self',
+        symmetrical=False,
+        blank=True,
+        related_name='blocking'
+    )
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -596,3 +615,76 @@ class AlertSettings(models.Model):
 
     def __str__(self):
         return f"Alertas de {self.user.full_name}"
+
+
+#.............P18.................
+class SavedView(models.Model):
+    OPERATOR_CHOICES = [
+        ('AND', 'AND'),
+        ('OR', 'OR'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='saved_views'
+    )
+    name = models.CharField(max_length=80)
+    query = models.CharField(max_length=150, blank=True)
+    status = models.CharField(max_length=30, blank=True)
+    category = models.CharField(max_length=30, blank=True)
+    tags = models.CharField(max_length=255, blank=True)
+    operator = models.CharField(max_length=3, choices=OPERATOR_CHOICES, default='AND')
+    is_quick_filter = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f"{self.name} ({self.user.email})"
+
+#------P21----------
+class StoryCodeLink(models.Model):
+    ARTIFACT_CHOICES = [
+        ('commit', 'Commit'),
+        ('branch', 'Branch'),
+        ('pr', 'Pull Request'),
+    ]
+    STATUS_CHOICES = [
+        ('pushed', 'Pushed'),
+        ('open', 'Open'),
+        ('merged', 'Merged'),
+        ('closed', 'Closed'),
+    ]
+    story = models.ForeignKey(UserStory, on_delete=models.CASCADE, related_name='code_links')
+    artifact_type = models.CharField(max_length=20, choices=ARTIFACT_CHOICES, default='commit')
+    reference = models.CharField(max_length=120)
+    title = models.CharField(max_length=255)
+    url = models.URLField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pushed')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class StoryComment(models.Model):
+    story = models.ForeignKey(UserStory, on_delete=models.CASCADE, related_name='comments')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+
+class StoryHistory(models.Model):
+    story = models.ForeignKey(UserStory, on_delete=models.CASCADE, related_name='history_entries')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    action = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']

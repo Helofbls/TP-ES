@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import BacklogSearchSection from './BacklogSearchSection';
 
 const API_BASE_URL = 'http://localhost:8000/api';
 const API_TEAMS_URL = `${API_BASE_URL}/teams/`;
@@ -35,7 +36,6 @@ const extractError = (data, fallback) => {
   return fallback;
 };
 
-// Datas no formato AAAA-MM-DD, tratadas como dia local
 const parseDate = (value) => new Date(`${value}T00:00:00`);
 const toIso = (date) => {
   const pad = (n) => String(n).padStart(2, '0');
@@ -48,11 +48,9 @@ const addDays = (value, days) => {
 };
 const formatDate = (value) => parseDate(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-// Sprint a mostrar por defeito: a ativa, senão a próxima planeada, senão a última
 const pickDefaultSprint = (sprints) =>
   sprints.find((s) => s.status === 'active') || sprints.find((s) => s.status === 'planned') || sprints[sprints.length - 1];
 
-// Nova sprint começa no dia a seguir à última e dura 2 semanas
 const newSprintForm = (sprints) => {
   const last = sprints[sprints.length - 1];
   const today = toIso(new Date());
@@ -82,6 +80,7 @@ export default function BacklogPage() {
   const { token, user } = useAuth();
   const isTeam = Boolean(user?.is_admin || TEAM_ROLES.includes(user?.role));
 
+  const [backlogTab, setBacklogTab] = useState('search');
   const [teams, setTeams] = useState([]);
   const [teamId, setTeamId] = useState('');
   const [sprints, setSprints] = useState([]);
@@ -89,7 +88,7 @@ export default function BacklogPage() {
   const [stories, setStories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [form, setForm] = useState(null); // formulário de nova sprint
+  const [form, setForm] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const apiFetch = useCallback(
@@ -105,7 +104,6 @@ export default function BacklogPage() {
     [token]
   );
 
-  // Equipas de que o utilizador faz parte
   useEffect(() => {
     if (!token || !isTeam) {
       setLoading(false);
@@ -121,7 +119,6 @@ export default function BacklogPage() {
       .finally(() => setLoading(false));
   }, [token, isTeam, apiFetch]);
 
-  // Sprints e stories da equipa escolhida
   useEffect(() => {
     setForm(null);
     setConfirmDelete(false);
@@ -137,7 +134,6 @@ export default function BacklogPage() {
   }, [teamId, apiFetch]);
 
   const team = teams.find((item) => String(item.id) === teamId);
-  // Planear: admin, PO, SM ou dono da equipa (o backend confirma)
   const canPlan = Boolean(user?.is_admin || MANAGER_ROLES.includes(user?.role) || (team && team.owner === user?.id));
 
   const sprint = sprints.find((item) => String(item.id) === sprintId);
@@ -182,7 +178,6 @@ export default function BacklogPage() {
     setError('');
     try {
       await apiFetch(`${API_SPRINTS_URL}${sprint.id}/`, { method: 'DELETE' });
-      // As stories da sprint apagada voltam ao backlog
       setStories((prev) => prev.map((story) => (story.sprint === sprint.id ? { ...story, sprint: null, sprint_name: null } : story)));
       const rest = sprints.filter((item) => item.id !== sprint.id);
       setSprints(rest);
@@ -193,7 +188,6 @@ export default function BacklogPage() {
     }
   };
 
-  // ---- Ecrã ----
   if (!isTeam) {
     return (
       <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
@@ -203,211 +197,235 @@ export default function BacklogPage() {
     );
   }
 
-  if (loading) return <div className="text-sm text-slate-500">A carregar backlog...</div>;
-
-  if (!teams.length) {
-    return (
-      <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
-        <p className="font-semibold text-slate-900">You are not in any team yet</p>
-        <p className="text-sm text-slate-500 mt-1">Create or join a team in Team workspace to plan sprints.</p>
-      </div>
-    );
-  }
-
   const capacityPct = sprint && sprint.capacity_points ? Math.round((committed / sprint.capacity_points) * 100) : 0;
   const overCapacity = sprint && committed > sprint.capacity_points;
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Backlog & sprints</h1>
-          <p className="text-sm text-slate-500">Move user stories from the product backlog into a sprint and track them on the board.</p>
+      <div className="border-b border-slate-200 flex gap-6">
+        <button
+          type="button"
+          onClick={() => setBacklogTab('search')}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            backlogTab === 'search'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Search & filters
+        </button>
+        <button
+          type="button"
+          onClick={() => setBacklogTab('sprints')}
+          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            backlogTab === 'sprints'
+              ? 'border-blue-600 text-blue-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Sprint board
+        </button>
+      </div>
+
+      {backlogTab === 'search' ? (
+        <BacklogSearchSection />
+      ) : loading ? (
+        <div className="text-sm text-slate-500">A carregar backlog...</div>
+      ) : !teams.length ? (
+        <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
+          <p className="font-semibold text-slate-900">You are not in any team yet</p>
+          <p className="text-sm text-slate-500 mt-1">Create or join a team in Team workspace to plan sprints.</p>
         </div>
-        <label className="text-sm text-slate-600">
-          Team{' '}
-          <select
-            aria-label="Team"
-            value={teamId}
-            onChange={(event) => setTeamId(event.target.value)}
-            className="ml-1 h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
-          >
-            {teams.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-
-      <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
-        {/* Product backlog */}
-        <section className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-slate-900">Product backlog</h2>
-            <span className="text-xs text-slate-500">{backlog.length} stories · {pointsOf(backlog)} pts</span>
-          </div>
-          {backlog.length === 0 ? (
-            <p className="text-sm text-slate-500">
-              No stories waiting. Stories show up here when their request is assigned to this team (request detail → Assigned team) and has user stories.
-            </p>
-          ) : (
-            backlog.map((story) => (
-              <StoryCard key={story.id} story={story}>
-                {canPlan && sprint && sprint.status !== 'closed' && (
-                  <Button size="sm" variant="outline" className="w-full" onClick={() => patchStory(story, { sprint: sprint.id })}>
-                    Add to {sprint.name} <ArrowRight size={14} />
-                  </Button>
-                )}
-              </StoryCard>
-            ))
-          )}
-        </section>
-
-        {/* Sprint */}
-        <section className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {sprints.length > 0 && (
-                <select
-                  aria-label="Sprint"
-                  value={sprintId}
-                  onChange={(event) => {
-                    setSprintId(event.target.value);
-                    setConfirmDelete(false);
-                  }}
-                  className="h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
-                >
-                  {sprints.map((item) => (
-                    <option key={item.id} value={item.id}>{item.name}</option>
-                  ))}
-                </select>
-              )}
-              {sprint && (
-                <span className={`px-2 py-0.5 rounded-full border text-xs font-medium ${SPRINT_STATUS[sprint.status].chip}`}>
-                  {SPRINT_STATUS[sprint.status].label}
-                </span>
-              )}
-              {sprint && (
-                <span className="text-sm text-slate-500">
-                  {formatDate(sprint.start_date)} – {formatDate(sprint.end_date)}
-                </span>
-              )}
-              <div className="ml-auto flex gap-2">
-                {canPlan && !form && (
-                  <Button size="sm" onClick={() => setForm(newSprintForm(sprints))}>
-                    <Plus size={14} /> New sprint
-                  </Button>
-                )}
-                {canPlan && sprint && !confirmDelete && (
-                  <Button size="sm" variant="ghost" aria-label="Delete sprint" onClick={() => setConfirmDelete(true)}>
-                    <Trash2 size={14} />
-                  </Button>
-                )}
-              </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Backlog & sprints</h1>
+              <p className="text-sm text-slate-500">Move user stories from the product backlog into a sprint and track them on the board.</p>
             </div>
-
-            {confirmDelete && sprint && (
-              <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                Delete {sprint.name}? Its stories go back to the backlog.
-                <Button size="sm" variant="outline" onClick={handleDeleteSprint}>Yes, delete</Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>No</Button>
-              </div>
-            )}
-
-            {form && (
-              <form onSubmit={handleCreateSprint} className="grid gap-3 sm:grid-cols-2 border-t border-slate-100 pt-3">
-                <label className="text-sm text-slate-600 space-y-1">
-                  <span>Name</span>
-                  <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-                </label>
-                <label className="text-sm text-slate-600 space-y-1">
-                  <span>Capacity (points)</span>
-                  <Input type="number" min="0" value={form.capacity_points} onChange={(e) => setForm({ ...form, capacity_points: e.target.value })} />
-                </label>
-                <label className="text-sm text-slate-600 space-y-1">
-                  <span>Start</span>
-                  <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required />
-                </label>
-                <label className="text-sm text-slate-600 space-y-1">
-                  <span>End</span>
-                  <Input type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required />
-                </label>
-                <label className="text-sm text-slate-600 space-y-1 sm:col-span-2">
-                  <span>Sprint goal</span>
-                  <Input value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} placeholder="What should this sprint deliver?" />
-                </label>
-                <div className="flex gap-2 sm:col-span-2">
-                  <Button type="submit" size="sm">Create sprint</Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
-                </div>
-              </form>
-            )}
-
-            {sprint ? (
-              <>
-                {sprint.goal && <p className="text-sm text-slate-700"><span className="font-medium">Goal:</span> {sprint.goal}</p>}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs text-slate-500">
-                    <span>Capacity: {committed} / {sprint.capacity_points} pts{overCapacity ? ' — over capacity' : ''}</span>
-                    <span>Done: {donePoints} pts</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className={`h-full ${overCapacity ? 'bg-red-500' : 'bg-blue-600'}`}
-                      style={{ width: `${Math.min(capacityPct, 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </>
-            ) : (
-              !form && <p className="text-sm text-slate-500">No sprints yet for this team.{canPlan ? ' Create the first one with "New sprint".' : ''}</p>
-            )}
+            <label className="text-sm text-slate-600">
+              Team{' '}
+              <select
+                aria-label="Team"
+                value={teamId}
+                onChange={(event) => setTeamId(event.target.value)}
+                className="ml-1 h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
+              >
+                {teams.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          {/* Quadro da sprint */}
-          {sprint && (
-            <div className="grid gap-3 md:grid-cols-3">
-              {COLUMNS.map((column, index) => {
-                const columnStories = sprintStories.filter((story) => story.status === column.value);
-                return (
-                  <div key={column.value} className="bg-slate-50 rounded-xl border border-slate-200 p-3 space-y-2" aria-label={column.label}>
-                    <h3 className="text-sm font-semibold text-slate-700">{column.label} ({columnStories.length})</h3>
-                    {columnStories.map((story) => (
-                      <StoryCard key={story.id} story={story}>
-                        <div className="flex items-center gap-1">
-                          {index > 0 && (
-                            <Button size="sm" variant="ghost" aria-label={`Move ${story.code} back`} onClick={() => moveStatus(story, -1)}>
-                              <ArrowLeft size={14} />
-                            </Button>
-                          )}
-                          {index < COLUMNS.length - 1 && (
-                            <Button size="sm" variant="ghost" aria-label={`Move ${story.code} forward`} onClick={() => moveStatus(story, 1)}>
-                              <ArrowRight size={14} />
-                            </Button>
-                          )}
-                          {canPlan && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="ml-auto"
-                              aria-label={`Remove ${story.code} from sprint`}
-                              onClick={() => patchStory(story, { sprint: null })}
-                            >
-                              <X size={14} />
-                            </Button>
-                          )}
-                        </div>
-                      </StoryCard>
-                    ))}
+          {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+
+          <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
+            <section className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold text-slate-900">Product backlog</h2>
+                <span className="text-xs text-slate-500">{backlog.length} stories · {pointsOf(backlog)} pts</span>
+              </div>
+              {backlog.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  No stories waiting. Stories show up here when their request is assigned to this team (request detail → Assigned team) and has user stories.
+                </p>
+              ) : (
+                backlog.map((story) => (
+                  <StoryCard key={story.id} story={story}>
+                    {canPlan && sprint && sprint.status !== 'closed' && (
+                      <Button size="sm" variant="outline" className="w-full" onClick={() => patchStory(story, { sprint: sprint.id })}>
+                        Add to {sprint.name} <ArrowRight size={14} />
+                      </Button>
+                    )}
+                  </StoryCard>
+                ))
+              )}
+            </section>
+
+            <section className="space-y-4">
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {sprints.length > 0 && (
+                    <select
+                      aria-label="Sprint"
+                      value={sprintId}
+                      onChange={(event) => {
+                        setSprintId(event.target.value);
+                        setConfirmDelete(false);
+                      }}
+                      className="h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
+                    >
+                      {sprints.map((item) => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                  )}
+                  {sprint && (
+                    <span className={`px-2 py-0.5 rounded-full border text-xs font-medium ${SPRINT_STATUS[sprint.status].chip}`}>
+                      {SPRINT_STATUS[sprint.status].label}
+                    </span>
+                  )}
+                  {sprint && (
+                    <span className="text-sm text-slate-500">
+                      {formatDate(sprint.start_date)} – {formatDate(sprint.end_date)}
+                    </span>
+                  )}
+                  <div className="ml-auto flex gap-2">
+                    {canPlan && !form && (
+                      <Button size="sm" onClick={() => setForm(newSprintForm(sprints))}>
+                        <Plus size={14} /> New sprint
+                      </Button>
+                    )}
+                    {canPlan && sprint && !confirmDelete && (
+                      <Button size="sm" variant="ghost" aria-label="Delete sprint" onClick={() => setConfirmDelete(true)}>
+                        <Trash2 size={14} />
+                      </Button>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
+                </div>
+
+                {confirmDelete && sprint && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    Delete {sprint.name}? Its stories go back to the backlog.
+                    <Button size="sm" variant="outline" onClick={handleDeleteSprint}>Yes, delete</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>No</Button>
+                  </div>
+                )}
+
+                {form && (
+                  <form onSubmit={handleCreateSprint} className="grid gap-3 sm:grid-cols-2 border-t border-slate-100 pt-3">
+                    <label className="text-sm text-slate-600 space-y-1">
+                      <span>Name</span>
+                      <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+                    </label>
+                    <label className="text-sm text-slate-600 space-y-1">
+                      <span>Capacity (points)</span>
+                      <Input type="number" min="0" value={form.capacity_points} onChange={(e) => setForm({ ...form, capacity_points: e.target.value })} />
+                    </label>
+                    <label className="text-sm text-slate-600 space-y-1">
+                      <span>Start</span>
+                      <Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required />
+                    </label>
+                    <label className="text-sm text-slate-600 space-y-1">
+                      <span>End</span>
+                      <Input type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required />
+                    </label>
+                    <label className="text-sm text-slate-600 space-y-1 sm:col-span-2">
+                      <span>Sprint goal</span>
+                      <Input value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} placeholder="What should this sprint deliver?" />
+                    </label>
+                    <div className="flex gap-2 sm:col-span-2">
+                      <Button type="submit" size="sm">Create sprint</Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
+                    </div>
+                  </form>
+                )}
+
+                {sprint ? (
+                  <>
+                    {sprint.goal && <p className="text-sm text-slate-700"><span className="font-medium">Goal:</span> {sprint.goal}</p>}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs text-slate-500">
+                        <span>Capacity: {committed} / {sprint.capacity_points} pts{overCapacity ? ' — over capacity' : ''}</span>
+                        <span>Done: {donePoints} pts</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full ${overCapacity ? 'bg-red-500' : 'bg-blue-600'}`}
+                          style={{ width: `${Math.min(capacityPct, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  !form && <p className="text-sm text-slate-500">No sprints yet for this team.{canPlan ? ' Create the first one with "New sprint".' : ''}</p>
+                )}
+              </div>
+
+              {sprint && (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {COLUMNS.map((column, index) => {
+                    const columnStories = sprintStories.filter((story) => story.status === column.value);
+                    return (
+                      <div key={column.value} className="bg-slate-50 rounded-xl border border-slate-200 p-3 space-y-2" aria-label={column.label}>
+                        <h3 className="text-sm font-semibold text-slate-700">{column.label} ({columnStories.length})</h3>
+                        {columnStories.map((story) => (
+                          <StoryCard key={story.id} story={story}>
+                            <div className="flex items-center gap-1">
+                              {index > 0 && (
+                                <Button size="sm" variant="ghost" aria-label={`Move ${story.code} back`} onClick={() => moveStatus(story, -1)}>
+                                  <ArrowLeft size={14} />
+                                </Button>
+                              )}
+                              {index < COLUMNS.length - 1 && (
+                                <Button size="sm" variant="ghost" aria-label={`Move ${story.code} forward`} onClick={() => moveStatus(story, 1)}>
+                                  <ArrowRight size={14} />
+                                </Button>
+                              )}
+                              {canPlan && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="ml-auto"
+                                  aria-label={`Remove ${story.code} from sprint`}
+                                  onClick={() => patchStory(story, { sprint: null })}
+                                >
+                                  <X size={14} />
+                                </Button>
+                              )}
+                            </div>
+                          </StoryCard>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 }

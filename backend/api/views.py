@@ -7,6 +7,29 @@ from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+
+from datetime import timedelta
+from django.db.models import Count, Q
+from django.db.models.functions import TruncWeek
+#-----p21------
+from .models import StoryCodeLink, StoryComment, StoryHistory
+import re
+from urllib.parse import urlparse
+#-----P19-------
+from django.shortcuts import get_object_or_404
+from .models import Sprint, Team
+
+#------P17---
+from .models import FeatureRequest, SavedView
+import math
+from datetime import timedelta
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import serializers, viewsets, permissions
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from .models import CustomUser, FeatureRequest, UserStory
+
 from .models import (
     CustomUser,
     FeatureRequest,
@@ -894,3 +917,716 @@ class SprintViewSet(viewsets.ModelViewSet):
         # As stories da sprint voltam ao backlog (sprint passa a vazio)
         self._require_manager(instance.team)
         instance.delete()
+
+#-----------------P17--------------------
+FIXED_HOLIDAYS = {
+    (1, 1), (4, 25), (5, 1), (6, 10), (8, 15),
+    (10, 5), (11, 1), (12, 1), (12, 8), (12, 25),
+}
+
+STATUS_BASE_DAYS = {
+    'new': 1.0,
+    'under_review': 2.5,
+    'approved': 4.0,
+    'rejected': 2.0,
+    'planned': 6.0,
+    'in_progress': 9.0,
+    'completed': 12.0,
+}
+
+
+def _elapsed_days(start_dt, end_dt, exclude_non_working=False):
+    if end_dt <= start_dt:
+        return 0.0
+    if not exclude_non_working:
+        return (end_dt - start_dt).total_seconds() / 86400.0
+
+    current = start_dt.date()
+    end_date = end_dt.date()
+    if current == end_date:
+        if current.weekday() >= 5 or (current.month, current.day) in FIXED_HOLIDAYS:
+            return 0.0
+        return (end_dt - start_dt).total_seconds() / 86400.0
+
+    working_days = 0
+    while current < end_date:
+        if current.weekday() < 5 and (current.month, current.day) not in FIXED_HOLIDAYS:
+            working_days += 1
+        current += timedelta(days=1)
+    return float(working_days)
+
+
+class DashboardAnalyticsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        period = request.query_params.get('period', 'last_quarter')
+        member = request.query_params.get('member', 'everyone')
+
+        period_days = {'last_month': 30, 'last_quarter': 90, 'last_year': 365}.get(period, 90)
+        now = timezone.now()
+        since = now - timedelta(days=period_days)
+
+        requests_qs = FeatureRequest.objects.filter(created_at__gte=since)
+        stories_qs = UserStory.objects.filter(created_at__gte=since)
+
+        if member != 'everyone' and str(member).isdigit():
+            member_id = int(member)
+            requests_qs = requests_qs.filter(
+                Q(author_id=member_id) | Q(assigned_team__members__id=member_id)
+            ).distinct()
+            stories_qs = stories_qs.filter(
+                Q(created_by_id=member_id) | Q(feature_request__assigned_team__members__id=member_id)
+            ).distinct()
+
+        members = [
+            {'id': u.id, 'full_name': u.full_name}
+            for u in CustomUser.objects.all().order_by('full_name')
+        ]
+
+        # 1. Inbound metrics (mantido igual para o separador 1 e exportação CSV)
+        num_weeks = max(1, min(12, period_days // 7))
+        step_days = max(1, period_days // num_weeks)
+        series = []
+        for idx in range(num_weeks):
+            bucket_start = since + timedelta(days=idx * step_days)
+            bucket_end = now if idx == num_weeks - 1 else since + timedelta(days=(idx + 1) * step_days)
+            count = requests_qs.filter(created_at__gte=bucket_start, created_at__lt=bucket_end).count()
+            series.append({
+                'label': f'W{idx + 1}',
+                'date': bucket_start.strftime('%Y-%m-%d'),
+                'count': count,
+            })
+
+        # 2. Requirements quality (Approved vs rejected + lista ao clicar)
+        approved_statuses = ['approved', 'planned', 'in_progress', 'completed']
+        approved_qs = requests_qs.filter(status__in=approved_statuses).order_by('-created_at')
+        rejected_qs = requests_qs.filter(status='rejected').order_by('-created_at')
+
+        approved_count = approved_qs.count()
+        rejected_count = rejected_qs.count()
+        decided_total = approved_count + rejected_count
+
+        approved_pct = round((approved_count / decided_total) * 100) if decided_total else 0
+        rejected_pct = round((rejected_count / decided_total) * 100) if decided_total else 0
+
+        def serialize_req(req):
+            return {
+                'id': req.id,
+                'title': req.title,
+                'category_label': req.get_category_display(),
+                'status_label': req.get_status_display(),
+                'author_name': req.author.full_name if req.author else 'Unknown',
+                'created_at': req.created_at.strftime('%Y-%m-%d'),
+            }
+
+        total_stories = stories_qs.count()
+        with_criteria = stories_qs.filter(criteria__isnull=False).distinct().count()
+        estimated = stories_qs.filter(story_points__isnull=False).count()
+
+        # 3. Flow (lead time por tipo de tarefa + cycle time por tarefa)
+        task_groups = [
+            ('feature', 'New feature', ['feature']),
+            ('improvement', 'Improvement', ['enhancement', 'ui_ux', 'reporting', 'integration', 'performance', 'other']),
+            ('bug', 'Bug', ['bug']),
+        ]
+
+        by_task_type = []
+        for key, label, categories in task_groups:
+            group_items = list(requests_qs.filter(category__in=categories))
+            cal_list = []
+            bus_list = []
+            for item in group_items:
+                end_dt = item.updated_at if item.status == 'completed' else now
+                cal_d = _elapsed_days(item.created_at, end_dt, exclude_non_working=False)
+                bus_d = _elapsed_days(item.created_at, end_dt, exclude_non_working=True)
+                if cal_d < 0.5:
+                    cal_d = STATUS_BASE_DAYS.get(item.status, 2.0)
+                    bus_d = round(cal_d * 5.0 / 7.0, 1)
+                cal_list.append(cal_d)
+                bus_list.append(bus_d)
+
+            avg_cal = round(sum(cal_list) / len(cal_list), 1) if cal_list else 0.0
+            avg_bus = round(sum(bus_list) / len(bus_list), 1) if bus_list else 0.0
+
+            by_task_type.append({
+                'key': key,
+                'label': label,
+                'count': len(group_items),
+                'avg_days': avg_cal,
+                'avg_business_days': avg_bus,
+                'state_breakdown': [
+                    {'state': 'New / Under review', 'pct': 25, 'days': round(avg_cal * 0.25, 1), 'business_days': round(avg_bus * 0.25, 1)},
+                    {'state': 'Approved / Planned', 'pct': 35, 'days': round(avg_cal * 0.35, 1), 'business_days': round(avg_bus * 0.35, 1)},
+                    {'state': 'In progress / Done', 'pct': 40, 'days': round(avg_cal * 0.40, 1), 'business_days': round(avg_bus * 0.40, 1)},
+                ] if group_items else [],
+            })
+
+        cycle_qs = list(
+            requests_qs.filter(status__in=['approved', 'planned', 'in_progress', 'completed']).order_by('created_at')[:30]
+        )
+        raw_tasks = []
+        for item in cycle_qs:
+            end_dt = item.updated_at if item.status == 'completed' else now
+            c_days = _elapsed_days(item.created_at, end_dt, exclude_non_working=False)
+            if c_days < 0.5:
+                c_days = STATUS_BASE_DAYS.get(item.status, 3.0)
+            raw_tasks.append({
+                'id': item.id,
+                'code': f'FR-{item.id}',
+                'title': item.title,
+                'task_type': item.get_category_display(),
+                'cycle_days': round(c_days, 1),
+            })
+
+        if raw_tasks:
+            avg_cycle = round(sum(t['cycle_days'] for t in raw_tasks) / len(raw_tasks), 1)
+            variance = sum((t['cycle_days'] - avg_cycle) ** 2 for t in raw_tasks) / len(raw_tasks)
+            std_dev = round(math.sqrt(variance), 1)
+        else:
+            avg_cycle = 0.0
+            std_dev = 0.0
+
+        threshold = avg_cycle + std_dev
+        for t in raw_tasks:
+            t['is_outlier'] = bool(std_dev > 0 and t['cycle_days'] > threshold)
+
+        return Response({
+            'members': members,
+            'inbound': {
+                'total': requests_qs.count(),
+                'series': series,
+            },
+            'quality': {
+                'approved_count': approved_count,
+                'rejected_count': rejected_count,
+                'approved_pct': approved_pct,
+                'rejected_pct': rejected_pct,
+                'approved_requests': [serialize_req(r) for r in approved_qs[:50]],
+                'rejected_requests': [serialize_req(r) for r in rejected_qs[:50]],
+                'total_stories': total_stories,
+                'with_criteria_pct': round((with_criteria / total_stories) * 100) if total_stories else 0,
+                'estimated_pct': round((estimated / total_stories) * 100) if total_stories else 0,
+            },
+            'flow': {
+                'by_task_type': by_task_type,
+                'tasks': raw_tasks,
+                'avg_cycle_time_days': avg_cycle,
+                'std_dev_days': std_dev,
+                'completed_stories': stories_qs.filter(status='done').count(),
+            },
+        })
+
+#--------P18---------
+class SavedViewSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SavedView
+        fields = [
+            'id',
+            'name',
+            'query',
+            'status',
+            'category',
+            'tags',
+            'operator',
+            'is_quick_filter',
+            'created_at',
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class SavedViewViewSet(viewsets.ModelViewSet):
+    serializer_class = SavedViewSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        qs = SavedView.objects.filter(user=self.request.user)
+        if not qs.exists():
+            defaults = [
+                ('Only critical bugs', {'category': 'bug', 'tags': 'critical', 'operator': 'AND'}),
+                ('Ready to develop', {'status': 'approved', 'operator': 'AND', 'is_quick_filter': True}),
+                ('Reports or export', {'tags': 'reports,export', 'operator': 'OR'}),
+            ]
+            for name, fields in defaults:
+                SavedView.objects.get_or_create(user=self.request.user, name=name, defaults=fields)
+            qs = SavedView.objects.filter(user=self.request.user)
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+
+class BacklogSearchView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        q = request.query_params.get('q', '').strip()
+        status_val = request.query_params.get('status', '').strip()
+        category_val = request.query_params.get('category', '').strip()
+        tags_raw = request.query_params.get('tags', '').strip()
+        operator = request.query_params.get('operator', 'AND').upper()
+
+        tag_list = [
+            t.strip().lstrip('#').lower()
+            for t in tags_raw.split(',')
+            if t.strip()
+        ]
+
+        conditions = []
+
+        if q:
+            clean_q = q.lstrip('#')
+            conditions.append(
+                Q(title__icontains=clean_q)
+                | Q(description__icontains=clean_q)
+                | Q(tags__icontains=clean_q)
+            )
+
+        if status_val:
+            conditions.append(Q(status=status_val))
+
+        if category_val:
+            conditions.append(Q(category=category_val))
+
+        if tag_list:
+            if operator == 'OR':
+                tag_q = Q()
+                for tag in tag_list:
+                    tag_q |= Q(tags__icontains=tag)
+                conditions.append(tag_q)
+            else:
+                for tag in tag_list:
+                    conditions.append(Q(tags__icontains=tag))
+
+        queryset = FeatureRequest.objects.all().order_by('-created_at')
+
+        if conditions:
+            combined = conditions[0]
+            for cond in conditions[1:]:
+                if operator == 'OR':
+                    combined |= cond
+                else:
+                    combined &= cond
+            queryset = queryset.filter(combined).distinct()
+
+        all_tags = set(['critical', 'reports', 'export', 'auth', 'a11y'])
+        for raw in FeatureRequest.objects.exclude(tags='').values_list('tags', flat=True):
+            for part in raw.split(','):
+                cleaned = part.strip().lstrip('#').lower()
+                if cleaned:
+                    all_tags.add(cleaned)
+
+        results = []
+        for item in queryset:
+            parsed_tags = [
+                t.strip().lstrip('#').lower()
+                for t in (item.tags or '').split(',')
+                if t.strip()
+            ]
+            results.append({
+                'id': item.id,
+                'title': item.title,
+                'description': item.description,
+                'category': item.category,
+                'category_label': item.get_category_display(),
+                'status': item.status,
+                'status_label': item.get_status_display(),
+                'tags': parsed_tags,
+                'created_at': item.created_at.strftime('%Y-%m-%d'),
+            })
+
+        return Response({
+            'count': len(results),
+            'available_tags': sorted(all_tags),
+            'results': results,
+        })
+
+#------P19-----
+def _format_short_name(user_obj, current_user):
+    if not user_obj:
+        return 'Unassigned'
+    if user_obj.id == current_user.id:
+        return 'Me'
+    parts = (user_obj.full_name or '').strip().split()
+    if len(parts) >= 2:
+        return f"{parts[0]} {parts[-1][0]}."
+    return parts[0] if parts else 'Member'
+
+
+def _serialize_work_story(story, current_user):
+    return {
+        'id': story.id,
+        'code': story.code,
+        'title': story.goal,
+        'role': story.role,
+        'benefit': story.benefit,
+        'status': story.status,
+        'story_points': story.story_points or 0,
+        'assigned_to_id': story.assigned_to_id,
+        'assignee_label': _format_short_name(story.assigned_to, current_user),
+        'is_mine': story.assigned_to_id == current_user.id,
+        'sprint_name': story.sprint.name if story.sprint else None,
+        'feature_title': story.feature_request.title if story.feature_request else '',
+    }
+
+
+class MyWorkView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        today = timezone.now().date()
+
+        user_teams = Team.objects.filter(Q(members=user) | Q(created_by=user)).distinct()
+        team_member_ids = set(
+            CustomUser.objects.filter(teams__in=user_teams).values_list('id', flat=True)
+        )
+        team_member_ids.add(user.id)
+
+        active_sprint = (
+            Sprint.objects.filter(team__in=user_teams, end_date__gte=today)
+            .order_by('start_date')
+            .first()
+            or Sprint.objects.filter(team__in=user_teams).order_by('-start_date').first()
+        )
+
+        sprint_info = None
+        if active_sprint:
+            days_left = max(0, (active_sprint.end_date - today).days)
+            sprint_info = {
+                'id': active_sprint.id,
+                'name': active_sprint.name,
+                'days_left': days_left,
+            }
+
+        all_stories = UserStory.objects.select_related(
+            'assigned_to', 'sprint', 'feature_request'
+        ).all()
+
+        assigned_to_me_qs = all_stories.filter(assigned_to=user)
+
+        if user_teams.exists():
+            my_team_qs = all_stories.filter(
+                Q(assigned_to_id__in=team_member_ids)
+                | Q(sprint__team__in=user_teams, assigned_to__isnull=False)
+                | Q(feature_request__assigned_team__in=user_teams, assigned_to__isnull=False)
+            ).distinct()
+            unassigned_qs = all_stories.filter(assigned_to__isnull=True).filter(
+                Q(sprint__team__in=user_teams)
+                | Q(feature_request__assigned_team__in=user_teams)
+                | Q(sprint__isnull=True, feature_request__assigned_team__isnull=True)
+            ).distinct()
+        else:
+            my_team_qs = assigned_to_me_qs
+            unassigned_qs = all_stories.filter(assigned_to__isnull=True)
+
+        initials = ''.join(p[0] for p in (user.full_name or 'ME').split()[:2]).upper() or 'ME'
+
+        return Response({
+            'user_initials': initials,
+            'sprint': sprint_info,
+            'assigned_to_me': [_serialize_work_story(s, user) for s in assigned_to_me_qs],
+            'my_team': [_serialize_work_story(s, user) for s in my_team_qs],
+            'unassigned': [_serialize_work_story(s, user) for s in unassigned_qs],
+        })
+
+
+class MyWorkStoryActionView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def patch(self, request, pk):
+        story = get_object_or_404(UserStory, pk=pk)
+        action = request.data.get('action')
+        new_status = request.data.get('status')
+
+        if action == 'take':
+            story.assigned_to = request.user
+        elif action == 'unassign':
+            story.assigned_to = None
+
+        valid_statuses = {choice[0] for choice in UserStory.STATUS_CHOICES}
+        if new_status in valid_statuses:
+            story.status = new_status
+
+        story.save()
+        return Response(_serialize_work_story(story, request.user))
+
+#.........20..............
+def _compute_graph_status(story):
+    if story.status == 'done':
+        return 'done'
+    if story.status in ('in_progress', 'in_review'):
+        return 'in_progress'
+    has_unfinished_blockers = any(dep.status != 'done' for dep in story.depends_on.all())
+    return 'blocked' if has_unfinished_blockers else 'ready'
+
+
+def _creates_cycle(blocker, blocked):
+    visited = set()
+    stack = [blocked]
+    while stack:
+        current = stack.pop()
+        if current.id == blocker.id:
+            return True
+        if current.id in visited:
+            continue
+        visited.add(current.id)
+        stack.extend(current.blocking.all())
+    return False
+
+
+class DependenciesGraphView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        stories = (
+            UserStory.objects.select_related('assigned_to', 'sprint', 'feature_request')
+            .prefetch_related('depends_on', 'blocking')
+            .all()
+        )
+
+        nodes = []
+        edges = []
+        for story in stories:
+            deps = list(story.depends_on.all())
+            blocks = list(story.blocking.all())
+            nodes.append({
+                'id': story.id,
+                'code': story.code,
+                'title': story.goal,
+                'raw_status': story.status,
+                'graph_status': _compute_graph_status(story),
+                'story_points': story.story_points or 0,
+                'depends_on': [{'id': d.id, 'code': d.code, 'title': d.goal} for d in deps],
+                'blocks': [{'id': b.id, 'code': b.code, 'title': b.goal} for b in blocks],
+            })
+            for dep in deps:
+                edges.append({
+                    'id': f"{dep.id}-{story.id}",
+                    'from': dep.id,
+                    'to': story.id,
+                })
+
+        return Response({'nodes': nodes, 'edges': edges})
+
+
+class DependencyLinkView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        blocker_id = request.data.get('from_id')
+        blocked_id = request.data.get('to_id')
+
+        if not blocker_id or not blocked_id:
+            return Response(
+                {'detail': 'Seleciona duas tarefas válidas.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if int(blocker_id) == int(blocked_id):
+            return Response(
+                {'detail': 'Uma tarefa não pode depender de si própria.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        blocker = get_object_or_404(UserStory, pk=blocker_id)
+        blocked = get_object_or_404(UserStory, pk=blocked_id)
+
+        if _creates_cycle(blocker, blocked):
+            return Response(
+                {'detail': 'Esta ligação criaria uma dependência circular.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        blocked.depends_on.add(blocker)
+        return Response({'detail': 'Dependência adicionada.'}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request):
+        blocker_id = request.data.get('from_id')
+        blocked_id = request.data.get('to_id')
+        blocker = get_object_or_404(UserStory, pk=blocker_id)
+        blocked = get_object_or_404(UserStory, pk=blocked_id)
+        blocked.depends_on.remove(blocker)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class StartDependencyTaskView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        story = get_object_or_404(UserStory, pk=pk)
+        if story.depends_on.exclude(status='done').exists():
+            return Response(
+                {'detail': 'Esta tarefa está bloqueada por dependências ainda não concluídas.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        story.status = 'in_progress'
+        if not story.assigned_to_id:
+            story.assigned_to = request.user
+        story.save()
+        return Response({'detail': 'Tarefa iniciada.', 'status': story.status})
+
+#-------21---
+def _actor_name(user):
+    if not user:
+        return 'System'
+    return getattr(user, 'full_name', '') or getattr(user, 'email', 'User')
+
+
+def _serialize_traceability_story(story):
+    rel = story.feature_request.releases.first() if story.feature_request else None
+    sentence = f"As a {story.role} I want {story.goal}"
+    if story.benefit:
+        sentence += f" so {story.benefit}"
+    sentence += "."
+
+    history = [
+        {
+            'id': h.id,
+            'actor': _actor_name(h.actor),
+            'action': h.action,
+            'created_at': h.created_at.strftime('%d %b %Y, %H:%M'),
+        }
+        for h in story.history_entries.select_related('actor').all()
+    ]
+    history.append({
+        'id': f"created-{story.id}",
+        'actor': 'Team',
+        'action': f"Story {story.code} created (current status: {story.status})",
+        'created_at': story.created_at.strftime('%d %b %Y, %H:%M') if story.created_at else 'Initial',
+    })
+
+    return {
+        'id': story.id,
+        'code': story.code,
+        'role': story.role,
+        'goal': story.goal,
+        'benefit': story.benefit or '',
+        'sentence': sentence,
+        'status': story.status,
+        'story_points': story.story_points,
+        'feature_request_id': story.feature_request_id,
+        'feature_request_title': story.feature_request.title if story.feature_request else '',
+        'release': {'name': rel.name, 'version': rel.version} if rel else None,
+        'code_links': [
+            {
+                'id': link.id,
+                'artifact_type': link.artifact_type,
+                'reference': link.reference,
+                'title': link.title,
+                'url': link.url,
+                'status': link.status,
+                'author': _actor_name(link.created_by),
+                'created_at': link.created_at.strftime('%d %b %Y, %H:%M'),
+            }
+            for link in story.code_links.select_related('created_by').all()
+        ],
+        'comments': [
+            {
+                'id': c.id,
+                'author': _actor_name(c.author),
+                'body': c.body,
+                'created_at': c.created_at.strftime('%d %b %Y, %H:%M'),
+            }
+            for c in story.comments.select_related('author').all()
+        ],
+        'history': history,
+    }
+
+
+class StoryTraceabilityListView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        stories = UserStory.objects.select_related('feature_request').order_by('id')
+        items = [
+            {
+                'id': s.id,
+                'code': s.code,
+                'goal': s.goal,
+                'feature_request_id': s.feature_request_id,
+            }
+            for s in stories
+        ]
+        return Response(items)
+
+
+class StoryTraceabilityDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        story = get_object_or_404(
+            UserStory.objects.select_related('feature_request').prefetch_related(
+                'code_links__created_by', 'comments__author', 'history_entries__actor'
+            ),
+            pk=pk,
+        )
+        return Response(_serialize_traceability_story(story))
+
+
+class StoryCodeLinkCreateView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        story = get_object_or_404(UserStory, pk=pk)
+        artifact_type = request.data.get('artifact_type', 'commit')
+        reference = (request.data.get('reference') or '').strip()
+        title = (request.data.get('title') or '').strip()
+        url = (request.data.get('url') or '').strip()
+        status_val = request.data.get('status', 'pushed')
+
+        if not reference or not title:
+            return Response(
+                {'detail': 'Preenche a referência (commit/branch/PR) e a descrição.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        link = StoryCodeLink.objects.create(
+            story=story,
+            artifact_type=artifact_type,
+            reference=reference,
+            title=title,
+            url=url,
+            status=status_val,
+            created_by=request.user,
+        )
+        StoryHistory.objects.create(
+            story=story,
+            actor=request.user,
+            action=f"Linked {link.get_artifact_type_display()}: {link.reference} ({link.title})",
+        )
+        return Response(_serialize_traceability_story(story), status=status.HTTP_201_CREATED)
+
+
+class StoryCodeLinkDeleteView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, pk, link_id):
+        story = get_object_or_404(UserStory, pk=pk)
+        link = get_object_or_404(StoryCodeLink, pk=link_id, story=story)
+        ref = link.reference
+        link.delete()
+        StoryHistory.objects.create(
+            story=story,
+            actor=request.user,
+            action=f"Removed code link: {ref}",
+        )
+        return Response(_serialize_traceability_story(story))
+
+
+class StoryCommentCreateView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        story = get_object_or_404(UserStory, pk=pk)
+        body = (request.data.get('body') or '').strip()
+        if not body:
+            return Response({'detail': 'Escreve um comentário primeiro.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        StoryComment.objects.create(story=story, author=request.user, body=body)
+        StoryHistory.objects.create(
+            story=story,
+            actor=request.user,
+            action='Added a comment',
+        )
+        return Response(_serialize_traceability_story(story), status=status.HTTP_201_CREATED)
