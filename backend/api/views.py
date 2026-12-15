@@ -34,7 +34,7 @@ from .models import (
     CustomUser,
     FeatureRequest,
     FeatureRequestComment,
-    FeatureRequestActivity,
+    FeatureRequestActivity, FeatureRequestVersion,
     Team,
     TeamInvitation,
     TeamActivity,
@@ -216,6 +216,22 @@ class UserManagementViewSet(viewsets.ModelViewSet):
         return Response(data)
 
 
+VERSIONED_FIELDS = {
+    'title': 'Title',
+    'description': 'Description',
+    'product_module': 'Product',
+    'category': 'Category',
+    'tags': 'Tags',
+}
+
+
+def _save_version(instance, number, summary, author, saved_at, values):
+    FeatureRequestVersion.objects.create(
+        feature_request=instance, number=number, summary=summary,
+        author=author, saved_at=saved_at, **values,
+    )
+
+
 class FeatureRequestViewSet(viewsets.ModelViewSet):
     queryset = FeatureRequest.objects.all().order_by('-created_at')
     serializer_class = FeatureRequestSerializer
@@ -236,7 +252,23 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
 
         old_status = serializer.instance.status
         old_team_id = serializer.instance.assigned_team_id
+        old_values = {field: getattr(serializer.instance, field) for field in VERSIONED_FIELDS}
         instance = serializer.save()
+
+        changed = [
+            label for field, label in VERSIONED_FIELDS.items()
+            if getattr(instance, field) != old_values[field]
+        ]
+        if changed:
+            latest = instance.versions.first()
+            if latest is None:
+                # A versão original só é guardada na primeira edição
+                _save_version(instance, 1, 'Submitted', instance.author, instance.created_at, old_values)
+            number = latest.number + 1 if latest else 2
+            _save_version(
+                instance, number, f"{', '.join(changed)} updated", self.request.user, timezone.now(),
+                {field: getattr(instance, field) for field in VERSIONED_FIELDS},
+            )
 
         if instance.assigned_team_id != old_team_id:
             team_name = instance.assigned_team.name if instance.assigned_team else 'no team'
@@ -338,6 +370,34 @@ class FeatureRequestViewSet(viewsets.ModelViewSet):
 
         comment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated])
+    def versions(self, request, pk=None):
+        feature_request = self.get_object()
+        versions = [
+            {
+                'number': v.number,
+                'summary': v.summary,
+                'author_name': v.author.full_name if v.author else '',
+                'saved_at': v.saved_at,
+                'title': v.title,
+                'description': v.description,
+                'tags': v.tags,
+            }
+            for v in feature_request.versions.select_related('author')
+        ]
+        if not versions:
+            # Nunca foi editado: só existe o que foi submetido
+            versions = [{
+                'number': 1,
+                'summary': 'Submitted',
+                'author_name': feature_request.author.full_name if feature_request.author else '',
+                'saved_at': feature_request.created_at,
+                'title': feature_request.title,
+                'description': feature_request.description,
+                'tags': feature_request.tags,
+            }]
+        return Response(versions)
 
     @action(detail=True, methods=['get'], permission_classes=[permissions.IsAuthenticated])
     def activity(self, request, pk=None):

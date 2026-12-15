@@ -60,21 +60,21 @@ function StatusChip({ status }) {
 const storySentence = (story) =>
   `As a ${story.role}, I want ${story.goal}${story.benefit ? `, so that ${story.benefit}` : ''}.`;
 
-export default function UserStoriesPage() {
+export default function UserStoriesPage({ initialRequestId = null, initialStoryId = null }) {
   const { token, user } = useAuth();
   const isTeam = Boolean(user?.is_admin || TEAM_ROLES.includes(user?.role));
   // Criar, editar e apagar: Product Owner, Scrum Master ou admin. Developers só mudam estado e critérios.
   const canManage = Boolean(user?.is_admin || MANAGER_ROLES.includes(user?.role));
 
   const [requests, setRequests] = useState([]);
-  const [requestId, setRequestId] = useState('');
+  const [requestId, setRequestId] = useState(initialRequestId ? String(initialRequestId) : '');
   const [stories, setStories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const [showTraceability, setShowTraceability] = useState(false);
-  const [pendingStoryId, setPendingStoryId] = useState(null);
+  const [pendingStoryId, setPendingStoryId] = useState(initialStoryId);
   const [selectedId, setSelectedId] = useState(null); // id da story, ou 'new'
   const [draft, setDraft] = useState(null);
   const [newCriterion, setNewCriterion] = useState('');
@@ -559,10 +559,11 @@ export default function UserStoriesPage() {
         <button
           type="button"
           onClick={() => setShowTraceability(true)}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-stone-200/75 hover:bg-stone-200 px-4 py-1.5 text-xs font-semibold text-slate-800 transition-colors"
+          className="mt-2 inline-flex h-7 items-center rounded-full bg-[#e8ecfb] px-3 text-sm font-medium text-[#1f3ba8] hover:bg-[#dbe2f9]"
         >
-          <span>Code traceability</span>
-          <ArrowRight size={14} />
+          <span>
+            Code traceability →
+          </span>
         </button>
       </div>
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { FileText, ExternalLink, CornerUpLeft, X, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import VersionList from './VersionList';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Textarea } from './ui/textarea';
@@ -43,8 +44,17 @@ const AVATAR_COLORS = [
   'bg-purple-600',
 ];
 
-export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
-  const { token } = useAuth();
+const API_STORIES_URL = 'http://localhost:8000/api/user-stories/';
+const STORY_STATUSES = ['approved', 'planned', 'in_progress', 'completed'];
+
+export default function FeatureRequestDetail({ requestId, onBack, onEdit, onOpenStory = () => {} }) {
+  const { token, user } = useAuth();
+  const isTeam = Boolean(user?.is_admin || ['developer', 'product_owner', 'scrum_master'].includes(user?.role));
+  const canGenerate = Boolean(user?.is_admin || ['product_owner', 'scrum_master'].includes(user?.role));
+  const [versions, setVersions] = useState([]);
+  const [stories, setStories] = useState([]);
+  const [generating, setGenerating] = useState(false);
+  const [storyError, setStoryError] = useState('');
   const commentInputRef = useRef(null);
   const replyInputRef = useRef(null);
 
@@ -110,6 +120,43 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
   useEffect(() => {
     loadAllData();
   }, [loadAllData]);
+
+  // Versões do pedido
+  useEffect(() => {
+    if (!token || !requestId) return;
+    fetch(`${API_REQUESTS_URL}${requestId}/versions/`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setVersions(Array.isArray(data) ? data : []))
+      .catch(() => setVersions([]));
+  }, [token, requestId]);
+
+  // User stories ligadas a este pedido (só a equipa as pode ver)
+  useEffect(() => {
+    if (!token || !requestId || !isTeam) return;
+    fetch(`${API_STORIES_URL}?request=${requestId}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setStories(Array.isArray(data) ? data : data?.results || []))
+      .catch(() => setStories([]));
+  }, [token, requestId, isTeam]);
+
+  const generateStories = async () => {
+    setGenerating(true);
+    setStoryError('');
+    try {
+      const res = await fetch(`${API_STORIES_URL}suggest/`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request: requestId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.detail || 'Não foi possível gerar as user stories.');
+      setStories((prev) => [...prev, ...data]);
+    } catch (err) {
+      setStoryError(err.message);
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   // Equipas para o campo "Assigned team" (só a equipa interna as pode escolher)
   const canChangeStatus = Boolean(requestData?.can_change_status);
@@ -655,7 +702,7 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
                     : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Versions
+                Versions ({versions.length})
               </button>
 
               <button
@@ -881,9 +928,7 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
 
             {/* ABA VERSIONS */}
             {activeTab === 'versions' && (
-              <p className="text-xs text-slate-500 py-4">
-                Edit history will be displayed here in a future update.
-              </p>
+              <VersionList versions={versions} />
             )}
 
             {/* ABA ACTIVITY */}
@@ -937,7 +982,6 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
                       <SelectItem value="planned">Planned</SelectItem>
                       <SelectItem value="in_progress">In progress</SelectItem>
                       <SelectItem value="completed">Completed</SelectItem>
-                      <SelectItem value="rejected">Rejected</SelectItem>
                     </SelectContent>
                   </Select>
                 ) : (
@@ -1024,17 +1068,48 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit }) {
               </p>
             </div>
 
-            <div className="rounded-lg border border-dashed border-slate-200 p-3.5 text-xs text-slate-500">
-              No user stories linked yet.
-            </div>
+            {stories.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 p-3.5 text-xs text-slate-500">
+                {isTeam ? 'No user stories linked yet.' : 'User stories are only visible to the product team.'}
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {stories.map((story) => (
+                  <li key={story.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenStory(requestId, story.id)}
+                      className="w-full rounded-lg border border-slate-200 p-3 text-left text-xs hover:bg-slate-50"
+                    >
+                      <span className="block font-semibold text-slate-900">
+                        {story.code} · {story.goal}
+                      </span>
+                      <span className="text-slate-500">{story.status_label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {storyError && (
+              <p role="alert" className="text-xs text-red-700">
+                {storyError}
+              </p>
+            )}
 
             <Button
               type="button"
               variant="outline"
-              disabled
-              className="w-full border-slate-200 text-slate-500 bg-white"
+              disabled={!canGenerate || generating || !STORY_STATUSES.includes(requestData.status)}
+              title={
+                STORY_STATUSES.includes(requestData.status)
+                  ? 'Product Owner, Scrum Master or administrator'
+                  : 'The request must be approved first'
+              }
+              onClick={generateStories}
+              className="w-full border-slate-200 text-slate-700 bg-white"
             >
-              Generate user stories
+              {generating ? 'Generating...' : 'Generate user stories'}
             </Button>
           </div>
         </div>

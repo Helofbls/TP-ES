@@ -108,9 +108,6 @@ export default function MyWorkPage() {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-bold text-slate-900">My Work</h1>
-            <span className="px-2 py-0.5 text-xs font-semibold rounded bg-blue-50 text-blue-700 border border-blue-100">
-              UC-DEV-02
-            </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">
             Opens on &ldquo;Assigned to me&rdquo; by default.
@@ -232,6 +229,24 @@ export default function MyWorkPage() {
               </Button>
             </div>
           )}
+          <div className="flex flex-wrap justify-center gap-4 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewEmpty(false);
+                setScope('unassigned');
+              }}
+              className="text-sm font-medium text-blue-700 hover:underline"
+            >
+              Take a task
+            </button>
+            <a href="#backlog" className="text-sm font-medium text-blue-700 hover:underline">
+              Open backlog
+            </a>
+            <a href="#team" className="text-sm font-medium text-blue-700 hover:underline">
+              Contact Scrum Master
+            </a>
+          </div>
         </div>
       ) : viewMode === 'board' ? (
         /* Vista Board (Kanban 4 colunas) */

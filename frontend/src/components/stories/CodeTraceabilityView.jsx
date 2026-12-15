@@ -187,9 +187,6 @@ export default function CodeTraceabilityView({ initialStoryId = null, onBack, on
             <h1 className="text-2xl font-bold text-slate-900">
               {storyDetail ? `${storyDetail.code} · ${storyDetail.goal}` : 'Code traceability'}
             </h1>
-            <span className="px-2 py-0.5 text-xs font-semibold rounded bg-blue-50 text-blue-700 border border-blue-100">
-              UC-DEV-04
-            </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">Story detail · tab &ldquo;Development&rdquo;.</p>
         </div>

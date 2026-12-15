@@ -242,6 +242,9 @@ export default function BacklogPage() {
             <div>
               <h1 className="text-2xl font-bold text-slate-900">Backlog & sprints</h1>
               <p className="text-sm text-slate-500">Move user stories from the product backlog into a sprint and track them on the board.</p>
+              <a href="#prioritization" className="text-sm font-medium text-blue-700 hover:underline">
+                ← Back to prioritization
+              </a>
             </div>
             <label className="text-sm text-slate-600">
               Team{' '}

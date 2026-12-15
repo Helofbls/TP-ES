@@ -62,30 +62,26 @@ const mockApi = ({ saveResponse } = {}) => {
 
 const asUser = (user) => useAuth.mockReturnValue({ token: 'abc', user });
 
-// A página abre na vista "Dependencies"; a timeline e a lista estão atrás destes botões
-const goToView = (name) => fireEvent.click(screen.getByRole('button', { name }));
+// A página abre na vista "Timeline"; as outras vistas estão atrás destes botões
 
 const renderTimeline = (props = {}) => {
   render(<RoadmapPage {...props} />);
-  goToView('Timeline');
 };
 
 // Abre o formulário de edição da release (a criação é feita noutro ecrã, P16)
 const openEditForm = async () => {
-  goToView('Timeline');
   fireEvent.click(await screen.findByRole('button', { name: 'Release Spring release' }));
   fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
 };
 
 describe('Roadmap (P10)', () => {
-  test('Abre na vista de dependências por defeito', async () => {
+  test('Abre na timeline por defeito', async () => {
     mockApi();
     asUser({ id: 20, role: 'customer', is_admin: false });
 
     render(<RoadmapPage />);
 
-    expect(screen.getByRole('button', { name: 'Dependencies' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByText('Product roadmap')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Timeline' })).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
   });
 
@@ -170,7 +166,7 @@ describe('Roadmap (P10)', () => {
     asUser({ id: 20, role: 'customer', is_admin: false });
 
     render(<RoadmapPage />);
-    goToView('Release list');
+    fireEvent.click(await screen.findByRole('button', { name: 'Release list' }));
 
     // O cabeçalho "Dates" só existe na vista em lista
     await waitFor(() => expect(screen.getByText('Dates')).toBeInTheDocument());

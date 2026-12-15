@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Upload, FileText, X, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import VersionList from './VersionList';
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
@@ -57,6 +58,15 @@ export default function FeatureRequestForm({
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState(null);
   const [existingRequests, setExistingRequests] = useState([]);
+  const [versions, setVersions] = useState([]);
+
+  useEffect(() => {
+    if (!token || !initialData?.id) return;
+    fetch(`${API_REQUESTS_URL}${initialData.id}/versions/`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setVersions(Array.isArray(data) ? data : []))
+      .catch(() => setVersions([]));
+  }, [token, initialData?.id]);
 
   useEffect(() => {
     if (isEditing) return;
@@ -508,6 +518,14 @@ export default function FeatureRequestForm({
             <X className="w-4 h-4" />
           </button>
         </div>
+      )}
+
+      {isEditing && (
+        <section className="bg-white rounded-xl border border-slate-200 p-5">
+          <h2 className="text-base font-semibold text-slate-900">Version history</h2>
+          <VersionList versions={versions} />
+          <p className="text-xs text-slate-500">Saving keeps the previous versions.</p>
+        </section>
       )}
     </div>
   );

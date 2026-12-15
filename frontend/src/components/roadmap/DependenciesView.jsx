@@ -101,7 +101,7 @@ function computeLayout(nodes, edges) {
   return { positioned, width, height };
 }
 
-export default function DependenciesView() {
+export default function DependenciesView({ viewSwitcher }) {
   const { token } = useAuth();
 
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
@@ -222,6 +222,26 @@ export default function DependenciesView() {
     }
   };
 
+  const handleFinishTask = async () => {
+    if (!selectedNode) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/user-stories/${selectedNode.id}/`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setFeedback('');
+        await fetchGraph();
+      } else {
+        setFeedback(data.detail || 'Unable to mark the task as done.');
+      }
+    } catch (err) {
+      console.error('Erro ao concluir tarefa:', err);
+    }
+  };
+
   const handleStartTask = async () => {
     if (!selectedNode) return;
     try {
@@ -242,16 +262,11 @@ export default function DependenciesView() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
-      {/* Cabeçalho */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="max-w-6xl mx-auto space-y-6">
+      {/* Cabeçalho (igual ao da Timeline, para o seletor de vista não mudar de sítio) */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 sm:min-h-[76px]">
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">Dependencies</h1>
-            <span className="px-2 py-0.5 text-xs font-semibold rounded bg-blue-50 text-blue-700 border border-blue-100">
-              UC-DEV-03
-            </span>
-          </div>
+          <h1 className="text-2xl font-bold text-slate-900">Dependencies</h1>
           <p className="text-sm text-slate-500 mt-1">
             Developer view: pick something that is not blocked.
           </p>
@@ -270,33 +285,36 @@ export default function DependenciesView() {
         </button>
       </div>
 
-      {/* Barra de Zoom + Legenda */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.1).toFixed(1)))}
-            className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-50"
-            title="Zoom out"
-          >
-            <Minus size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom(1)}
-            className="px-3 h-8 text-xs font-semibold text-slate-700 border-x border-slate-200 hover:bg-slate-50"
-            title="Reset zoom"
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(1)))}
-            className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-50"
-            title="Zoom in"
-          >
-            <Plus size={14} />
-          </button>
+      {/* Vista, zoom e legenda */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {viewSwitcher}
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.1).toFixed(1)))}
+              className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-50"
+              title="Zoom out"
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              className="px-3 h-8 text-xs font-semibold text-slate-700 border-x border-slate-200 hover:bg-slate-50"
+              title="Reset zoom"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(1)))}
+              className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-50"
+              title="Zoom in"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-4 flex-wrap text-xs font-medium text-slate-600">
@@ -507,6 +525,15 @@ export default function DependenciesView() {
                     ? 'Task in progress'
                     : 'Task completed'}
                 </button>
+                {selectedNode.graph_status === 'in_progress' && (
+                  <button
+                    type="button"
+                    onClick={handleFinishTask}
+                    className="w-full h-10 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    Mark as done
+                  </button>
+                )}
               </>
             ) : (
               <p className="text-xs text-slate-500">Click a task node to inspect its dependencies.</p>
