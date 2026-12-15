@@ -139,7 +139,9 @@ export default function DashboardPage({ onOpenAnalytics }) {
         <div>
           <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Dashboard</h1>
           <p className="text-sm text-slate-500">Requests, delivery and team load at a glance.</p>
-          <button type="button" onClick={onOpenAnalytics} className="ml-3 mt-2 text-sm font-medium text-[#17181c] hover:text-[#2b4fd6]">
+          <button type="button" 
+          onClick={onOpenAnalytics} 
+          className="mt-2 inline-flex h-7 items-center rounded-full bg-[#e8ecfb] px-3 text-sm font-medium text-[#1f3ba8] hover:bg-[#dbe2f9]">
             Analytics: pie, lead time, cycle time →
           </button>
         </div>

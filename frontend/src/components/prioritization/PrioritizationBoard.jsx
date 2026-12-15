@@ -224,7 +224,7 @@ export default function PrioritizationBoard({ onOpenAdvanced = () => {} }) {
           <button
             type="button"
             onClick={onOpenAdvanced}
-            className="mt-2 rounded-md bg-[#efefea] px-3 py-1 text-sm text-[#17181c] hover:bg-[#e6e6e0]"
+            className="mt-2 inline-flex h-7 items-center rounded-full bg-[#e8ecfb] px-3 text-sm font-medium text-[#1f3ba8] hover:bg-[#dbe2f9]"
           >
             Drag, AI order and ROI view →
           </button>

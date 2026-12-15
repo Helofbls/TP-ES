@@ -256,7 +256,7 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [view, setView] = useState('dependencies'); // 'dependencies' | 'timeline' | 'list'
+  const [view, setView] = useState('timeline'); // 'dependencies' | 'timeline' | 'list'
   const [scale, setScale] = useState('months');
   const [teamFilter, setTeamFilter] = useState('all');
   const [selected, setSelected] = useState(null); // { type: 'release' | 'milestone', id }
@@ -552,10 +552,7 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
   // ---- Vista UC-DEV-03: Grafo de Dependências ----
   if (view === 'dependencies') {
     return (
-      <div className="space-y-5">
-        <div className="max-w-6xl mx-auto flex justify-end">{renderViewSwitcher()}</div>
-        <DependenciesView />
-      </div>
+      <DependenciesView viewSwitcher={renderViewSwitcher()} />
     );
   }
 
@@ -686,6 +683,14 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
           {renderFeatureList(release.features)}
         </div>
 
+        <button
+          type="button"
+          onClick={() => setView('dependencies')}
+          className="text-sm font-medium text-blue-700 hover:underline"
+        >
+          Go to dependency
+        </button>
+
         {releaseMilestones.length > 0 && (
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Milestones</h3>
@@ -741,6 +746,14 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
         <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Depends on</h3>
         {renderFeatureList(milestone.features)}
       </div>
+
+      <button
+        type="button"
+        onClick={() => setView('dependencies')}
+        className="text-sm font-medium text-blue-700 hover:underline"
+      >
+        Go to dependency
+      </button>
 
       {canPlan && <div className="pt-3 border-t border-slate-200">{renderDeleteActions('milestone', milestone)}</div>}
     </section>
@@ -1084,7 +1097,7 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Cabeçalho */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 sm:min-h-[76px]">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Product roadmap</h1>
           <p className="text-sm text-slate-500 mt-1">Select a release or milestone to see its details.</p>

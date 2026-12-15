@@ -88,10 +88,12 @@ describe('Testes do Ecrã FeatureRequestForm (Criação e Edição)', () => {
       tags: 'pdf, export',
     };
 
-    fetch.mockResolvedValueOnce({
+    // Em edição o formulário também pede o histórico de versões
+    fetch.mockImplementation(async (url) => ({
       ok: true,
-      json: async () => ({ ...existingItem, title: 'Título atualizado' }),
-    });
+      json: async () =>
+        url.endsWith('/versions/') ? [] : { ...existingItem, title: 'Título atualizado' },
+    }));
 
     render(
       <FeatureRequestForm

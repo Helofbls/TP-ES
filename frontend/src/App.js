@@ -72,6 +72,7 @@ const AppContent = () => {
   const [requestSubView, setRequestSubView] = useState('list'); 
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [editingRequest, setEditingRequest] = useState(null);
+  const [storyTarget, setStoryTarget] = useState(null); // story aberta a partir de um pedido
 
   // Botões "voltar" e "avançar" do browser
   useEffect(() => {
@@ -118,6 +119,7 @@ const AppContent = () => {
   const handleNavigate = (page) => {
     setActivePage(page);
     window.location.hash = page;
+    setStoryTarget(null);
     if (page === 'requests') {
       setRequestSubView('list');
       setSelectedRequestId(null);
@@ -140,6 +142,11 @@ const AppContent = () => {
   const openRequestFromNotification = (id) => {
     handleNavigate('requests');
     openRequestDetail(id);
+  };
+
+  const openStory = (requestId, storyId) => {
+    handleNavigate('stories');
+    setStoryTarget({ initialRequestId: requestId, initialStoryId: storyId });
   };
 
   return (
@@ -176,14 +183,12 @@ const AppContent = () => {
       ) : activePage === 'roadmap' ? (
         <RoadmapPage onNavigate={handleNavigate} />
       ) : activePage === 'stories' ? (
-        <UserStoriesPage />
+        <UserStoriesPage {...storyTarget} />
       ) : activePage === 'notifications' ? (
         <NotificationsPage
           onOpenRequest={openRequestFromNotification}
           onOpenTeam={() => handleNavigate('team')}
         />
-        ) : activePage === 'stories' ? (
-        <UserStoriesPage />
       ) : activePage === 'my-work' ? (
         <MyWorkPage />
       ) : requestSubView === 'create' ? (
@@ -203,6 +208,7 @@ const AppContent = () => {
           requestId={selectedRequestId}
           onBack={() => setRequestSubView('list')}
           onEdit={openRequestEdit}
+          onOpenStory={openStory}
         />
       ) : (
         <FeatureRequestList

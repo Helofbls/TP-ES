@@ -173,7 +173,6 @@ export default function NotificationsPage({
           <p className="text-sm text-slate-500 mt-1" data-testid="unread-count">
             {unread} unread
           </p>
-          {/* P24: impedimentos e canais */}
           <a
             href="#notifications-impediments"
             className="mt-2 inline-flex h-7 items-center rounded-full bg-[#e8ecfb] px-3 text-sm font-medium text-[#1f3ba8] hover:bg-[#dbe2f9]"

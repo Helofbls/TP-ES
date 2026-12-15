@@ -125,7 +125,7 @@ describe('Dashboards & analytics (P17)', () => {
     render(<AnalyticsPage />);
     await screen.findByText('Total: 12');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Flow (lead / cycle time)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delivery flow' }));
 
     // Por defeito exclui fins de semana e feriados
     expect(await screen.findByText('16 d')).toBeInTheDocument();

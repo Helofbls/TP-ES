@@ -537,6 +537,12 @@ export default function TeamWorkspacePage() {
           <p className="text-sm text-slate-500 mt-1">
             {selectedTeam ? selectedTeam.name : 'Talk with your team and see who is working on what.'}
           </p>
+          {user?.is_admin && (
+            <a href="#workspaces" 
+            className="mt-2 inline-flex h-7 items-center rounded-full bg-[#e8ecfb] px-3 text-sm font-medium text-[#1f3ba8] hover:bg-[#dbe2f9]">
+              Manage workspaces →
+            </a>
+          )}
         </div>
         <div className="flex items-end gap-3">
           {teams.length > 1 && (

@@ -1462,3 +1462,30 @@ class PrioritizationBoardTests(APITestCase):
             reverse('prioritization-merge'), {'source': source.id, 'target': target.id}, format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class RequestVersionTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            email='versions@example.com', password='Segredo123!', full_name='Vera Versao'
+        )
+        self.client.force_authenticate(self.user)
+        self.item = FeatureRequest.objects.create(title='Old', description='Text', author=self.user)
+
+    def versions(self):
+        return self.client.get(f'/api/requests/{self.item.id}/versions/').data
+
+    def test_unedited_request_has_only_the_submitted_version(self):
+        self.assertEqual([v['number'] for v in self.versions()], [1])
+
+    def test_editing_keeps_the_previous_content(self):
+        self.client.patch(f'/api/requests/{self.item.id}/', {'title': 'New title'})
+        self.client.patch(f'/api/requests/{self.item.id}/', {'tags': 'ui'})
+        versions = self.versions()
+        self.assertEqual([v['number'] for v in versions], [3, 2, 1])
+        self.assertEqual(versions[0]['summary'], 'Tags updated')
+        self.assertEqual(versions[2]['title'], 'Old')
+
+    def test_saving_without_changes_creates_no_version(self):
+        self.client.patch(f'/api/requests/{self.item.id}/', {'title': 'Old'})
+        self.assertEqual(len(self.versions()), 1)

@@ -188,20 +188,9 @@ export default function BacklogSearchSection() {
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">Backlog search & filters</h1>
-            {['UC-PO-13', 'UC-DEV-01'].map((code) => (
-              <span
-                key={code}
-                className="px-2 py-0.5 text-xs font-semibold rounded bg-blue-50 text-blue-700 border border-blue-100"
-              >
-                {code}
-              </span>
-            ))}
-          </div>
+          <h1 className="text-2xl font-bold text-slate-900">Backlog search & filters</h1>
           <p className="text-sm text-slate-500 mt-1">Combine filters, keep the ones you reuse.</p>
         </div>
 
@@ -214,7 +203,6 @@ export default function BacklogSearchSection() {
         </Button>
       </div>
 
-      {/* Formulário inline para guardar pesquisa */}
       {showSaveForm && (
         <form
           onSubmit={handleSaveSearch}
@@ -246,7 +234,6 @@ export default function BacklogSearchSection() {
         </form>
       )}
 
-      {/* Barra de pesquisa e filtros */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[240px]">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -292,7 +279,6 @@ export default function BacklogSearchSection() {
           ))}
         </select>
 
-        {/* Botão AND / OR */}
         <div className="inline-flex rounded-lg border border-slate-200 bg-white overflow-hidden">
           {['AND', 'OR'].map((op) => (
             <button
@@ -313,12 +299,13 @@ export default function BacklogSearchSection() {
           ))}
         </div>
 
-        <span className="ml-auto text-xs px-3 py-1.5 rounded-full bg-slate-100 text-slate-500">
-          {loading ? 'Updating...' : 'Results update in < 2 s'}
-        </span>
+        {loading && (
+          <span className="ml-auto text-xs px-3 py-1.5 rounded-full bg-slate-100 text-slate-500">
+            Updating...
+          </span>
+        )}
       </div>
 
-      {/* Linha de Tags */}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-slate-500 mr-1">Tags:</span>
         {availableTags.map((tag) => {
@@ -347,9 +334,7 @@ export default function BacklogSearchSection() {
         </button>
       </div>
 
-      {/* Conteúdo principal: Saved views à esquerda + Resultados à direita */}
       <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6 items-start">
-        {/* Painel Saved views */}
         <aside className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
           <h2 className="text-sm font-bold text-slate-900 px-1 pb-1">Saved views</h2>
 
@@ -395,22 +380,13 @@ export default function BacklogSearchSection() {
               );
             })}
           </div>
-
-          <p className="text-xs text-slate-400 pt-2 px-1">One click applies a saved view.</p>
         </aside>
 
-        {/* Lista de Resultados */}
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-slate-600">
               {results.length} {results.length === 1 ? 'result' : 'results'}
             </p>
-
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">Under review</span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Approved</span>
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">In progress</span>
-            </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">

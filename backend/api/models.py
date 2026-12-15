@@ -114,6 +114,26 @@ class FeatureRequest(models.Model):
         return self.title
 
 
+class FeatureRequestVersion(models.Model):
+    """P7: cópia do conteúdo de um pedido sempre que é editado."""
+    feature_request = models.ForeignKey(FeatureRequest, on_delete=models.CASCADE, related_name='versions')
+    number = models.PositiveIntegerField()
+    title = models.CharField(max_length=80)
+    description = models.TextField()
+    product_module = models.CharField(max_length=50)
+    category = models.CharField(max_length=20)
+    tags = models.CharField(max_length=255, blank=True)
+    summary = models.CharField(max_length=200)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    saved_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-number']
+        constraints = [
+            models.UniqueConstraint(fields=['feature_request', 'number'], name='unique_request_version'),
+        ]
+
+
 class FeatureRequestComment(models.Model):
     feature_request = models.ForeignKey(
         FeatureRequest,

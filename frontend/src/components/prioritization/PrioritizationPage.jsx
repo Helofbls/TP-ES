@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   CheckCircle2,
   GripVertical,
@@ -39,11 +40,10 @@ const formatDateTime = (iso) => {
   });
 };
 
-// Ordena por ROI (maior primeiro); os pedidos sem estimativa ficam no fim
 const sortByRoi = (items) =>
   [...items].sort((a, b) => (b.roi ?? -1) - (a.roi ?? -1) || b.votes - a.votes);
 
-export default function PrioritizationPage() {
+export default function PrioritizationPage({ onBack }) {
   const { user, token } = useAuth();
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
   const canPlan = Boolean(user?.is_admin) || ['product_owner', 'scrum_master'].includes(user?.role);
@@ -52,12 +52,12 @@ export default function PrioritizationPage() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [view, setView] = useState('prio'); // 'prio' | 'roi'
-  const [unit, setUnit] = useState('sp'); // 'sp' | 'h'
+  const [view, setView] = useState('prio');
+  const [unit, setUnit] = useState('sp');
   const [selectedId, setSelectedId] = useState(null);
   const [dragId, setDragId] = useState(null);
 
-  const [saveError, setSaveError] = useState(null); // { retry }
+  const [saveError, setSaveError] = useState(null);
   const [savedNote, setSavedNote] = useState('');
 
   const [ai, setAi] = useState({ open: false, loading: false, data: null, error: '' });
@@ -197,14 +197,24 @@ export default function PrioritizationPage() {
 
   return (
     <div className="max-w-6xl mx-auto">
+      <button
+        type="button"
+        onClick={() => (onBack ? onBack() : (window.location.hash = 'prioritization'))}
+        className="inline-flex items-center gap-1.5 mb-3 text-xs font-semibold text-slate-500 hover:text-slate-900"
+      >
+        <ArrowLeft size={14} />
+        <span>Back to Prioritization</span>
+      </button>
       <div className="flex items-start justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Prioritization</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {canPlan
-              ? 'Drag a row or type a position. Estimates and ROI are one click away.'
-              : 'Only Product Owners and Scrum Masters can reorder. You can still see estimates and ROI.'}
-          </p>
+        <div className="flex items-start gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Prioritization -  Drag, AI order and ROI view</h1>
+            <p className="text-sm text-slate-500 mt-1">
+              {canPlan
+                ? 'Drag a row or type a position. Estimates and ROI are one click away.'
+                : 'Only Product Owners and Scrum Masters can reorder. You can still see estimates and ROI.'}
+            </p>
+          </div>
         </div>
         <Button
           type="button"

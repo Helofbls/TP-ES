@@ -46,6 +46,18 @@ export default function AdminUsersPage() {
   // Notificação Toast (sucesso / erro)
   const [toast, setToast] = useState(null);
 
+  // P22: janela "Edit permissions"
+  const [editing, setEditing] = useState(null); // { user, role, is_active }
+
+  const savePermissions = () => {
+    const { user: target, role, is_active } = editing;
+    const updates = {};
+    if (!target.is_staff && role !== target.role) updates.role = role;
+    if (is_active !== target.is_active) updates.is_active = is_active;
+    setEditing(null);
+    if (Object.keys(updates).length) handleUpdateUser(target, updates);
+  };
+
   const showToast = (type, title, description) => {
     setToast({ type, title, description });
   };
@@ -310,6 +322,7 @@ export default function AdminUsersPage() {
                   <th className="py-3.5 px-5">User</th>
                   <th className="py-3.5 px-4">Role</th>
                   <th className="py-3.5 px-5">Status</th>
+                  <th className="py-3.5 px-5"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -393,13 +406,23 @@ export default function AdminUsersPage() {
                           </span>
                         </div>
                       </td>
+
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setEditing({ user: u, role: u.role, is_active: u.is_active })}
+                          className="text-sm font-medium text-blue-700 hover:underline"
+                        >
+                          Edit permissions
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
 
                 {filteredUsers.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-sm text-slate-500">
+                    <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
                       Nenhum utilizador encontrado com estes filtros.
                     </td>
                   </tr>
@@ -416,6 +439,53 @@ export default function AdminUsersPage() {
           </span>
         </div>
       </Card>
+
+      {editing && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Edit permissions · ${editing.user.full_name}`}
+            className="w-full max-w-sm rounded-xl bg-white p-5 space-y-4 shadow-lg"
+          >
+            <h2 className="text-base font-semibold text-slate-900">
+              Edit permissions · {editing.user.full_name}
+            </h2>
+            <label className="block text-sm text-slate-700">
+              Role
+              <select
+                value={editing.user.is_staff ? 'administrator' : editing.role}
+                disabled={editing.user.is_staff}
+                onChange={(e) => setEditing({ ...editing, role: e.target.value })}
+                className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2"
+              >
+                {editing.user.is_staff && <option value="administrator">Administrator</option>}
+                <option value="customer">Customer</option>
+                <option value="developer">Developer</option>
+                <option value="product_owner">Product Owner</option>
+                <option value="scrum_master">Scrum Master</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={editing.is_active}
+                disabled={editing.user.id === currentUser?.id}
+                onChange={(e) => setEditing({ ...editing, is_active: e.target.checked })}
+              />
+              Active account
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={savePermissions} className="bg-[#1D4ED8] hover:bg-blue-700 text-white">
+                Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Flutuante de Confirmação / Erro */}
       {toast && (
