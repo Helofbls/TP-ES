@@ -148,8 +148,13 @@ const projectRelease = (release, velocity, info, sprintDays) => {
 
   let date;
   if (info) {
-    const sprints = Math.ceil(info.cumulative_remaining_points / velocity);
-    date = addDays(today, sprints * sprintDays);
+    // Stories já em sprints acabam quando a sprint acaba; o resto estima-se pelos pontos
+    const sprintEnd = info.sprint_end ? parseDate(info.sprint_end) : null;
+    const pointsDate =
+      info.remaining_points > 0
+        ? addDays(today, Math.ceil(info.cumulative_remaining_points / velocity) * sprintDays)
+        : null;
+    date = [sprintEnd, pointsDate].filter(Boolean).reduce((latest, d) => (d > latest ? d : latest), target);
   } else {
     const remaining = Math.round((1 - release.progress / 100) * planned * (NORMAL_VELOCITY / velocity));
     date = addDays(today > start ? today : start, remaining);
@@ -616,6 +621,9 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
 
   const renderReleasePanel = (release) => {
     const done = release.features.filter((feature) => feature.status === 'completed').length;
+    // Com stories, o progresso segue o quadro da sprint; sem stories, conta os pedidos concluídos
+    const info = overview?.byId[release.id];
+    const progress = info?.stories_total > 0 ? Math.round((info.stories_done * 100) / info.stories_total) : release.progress;
     const releaseMilestones = milestones.filter((milestone) => milestone.release === release.id);
     return (
       <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
@@ -646,8 +654,10 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
           </p>
           {release.status !== 'released' && release.features.length > 0 && (
             <p className="text-[11px] text-slate-400">
-              {overview?.byId[release.id]
-                ? `${overview.byId[release.id].cumulative_remaining_points} points remaining (this release and the ones before it), at ${velocity} points per sprint and ${overview.sprintDays} days per sprint.`
+              {info?.sprint_end && `Stories planned in sprints until ${formatDate(info.sprint_end)}. `}
+              {info
+                ? info.remaining_points > 0 &&
+                  `${info.cumulative_remaining_points} points not yet in a sprint (this release and the ones before it), at ${velocity} points per sprint and ${overview.sprintDays} days per sprint.`
                 : `Projection assumes a velocity of ${velocity} points per sprint (normal = ${NORMAL_VELOCITY}).`}
               {overview?.byId[release.id]?.unestimated_features > 0 &&
                 ` ${overview.byId[release.id].unestimated_features} request(s) without an estimate count as ${overview.defaultPoints} points each.`}
@@ -658,19 +668,25 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
         <div>
           <div className="flex justify-between text-xs text-slate-500 mb-1">
             <span>Progress</span>
-            <span>{release.features.length > 0 ? `${release.progress}%` : '—'}</span>
+            <span>{release.features.length > 0 ? `${progress}%` : '—'}</span>
           </div>
           <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full bg-blue-600" style={{ width: `${release.progress}%` }} />
+            <div className="h-full bg-blue-600" style={{ width: `${progress}%` }} />
           </div>
           <p className="text-xs text-slate-600 mt-1.5">
             {release.features.length > 0
               ? `${done} of ${release.features.length} requests completed`
               : 'No requests in this release yet.'}
           </p>
-          <p className="text-[11px] text-slate-400">
-            Counts the requests in this release whose status is Completed.
-          </p>
+          {info?.stories_total > 0 ? (
+            <p className="text-[11px] text-slate-400">
+              {info.stories_done} of {info.stories_total} user stories done (from the sprint board).
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-400">
+              Counts the requests in this release whose status is Completed.
+            </p>
+          )}
           <p className="text-xs text-slate-600 mt-1.5">Time elapsed: {elapsedPct(release)}%</p>
         </div>
 

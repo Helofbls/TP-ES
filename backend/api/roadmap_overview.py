@@ -20,7 +20,11 @@ class RoadmapOverviewView(APIView):
 
     def get(self, request):
         today = timezone.localdate()
-        releases = Release.objects.prefetch_related('features__estimate').order_by('target_date', 'id')
+        releases = (
+            Release.objects
+            .prefetch_related('features__estimate', 'features__user_stories__sprint')
+            .order_by('target_date', 'id')
+        )
 
         data = []
         cumulative = 0
@@ -30,9 +34,24 @@ class RoadmapOverviewView(APIView):
             done = sum(1 for f in features if f.status == 'completed')
             remaining = 0
             assumed = 0
+            stories_total = 0
+            stories_done = 0
+            sprint_end = None
             for feature in features:
-                if feature.status == 'completed':
+                # Stories do pedido (P11) e as sprints onde estão (P9)
+                stories = list(feature.user_stories.all())
+                open_stories = [story for story in stories if story.status != 'done']
+                stories_total += len(stories)
+                stories_done += len(stories) - len(open_stories)
+
+                if feature.status == 'completed' or (stories and not open_stories):
                     continue
+                if open_stories and all(story.sprint for story in open_stories):
+                    # Já está planeado nas sprints: conta a data em que a última sprint acaba
+                    end = max(story.sprint.end_date for story in open_stories)
+                    sprint_end = max(sprint_end, end) if sprint_end else end
+                    continue
+                # Ainda sem sprint: estima pelos pontos
                 estimate = getattr(feature, 'estimate', None)
                 if estimate:
                     remaining += estimate.story_points
@@ -59,6 +78,9 @@ class RoadmapOverviewView(APIView):
                     'remaining_points': remaining,
                     'cumulative_remaining_points': cumulative,
                     'unestimated_features': assumed,
+                    'stories_total': stories_total,
+                    'stories_done': stories_done,
+                    'sprint_end': sprint_end.isoformat() if sprint_end else None,
                 }
             )
 

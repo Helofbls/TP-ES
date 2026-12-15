@@ -11,8 +11,9 @@ jest.mock('../../context/AuthContext', () => ({
 global.fetch = jest.fn();
 
 const MOCK_FEATURES = [
-  { id: 1, title: 'Dark mode' },
-  { id: 2, title: 'Slack integration' },
+  { id: 1, title: 'Dark mode', status: 'approved' },
+  { id: 2, title: 'Slack integration', status: 'approved' },
+  { id: 3, title: 'Pedido ainda por aprovar', status: 'new' },
 ];
 
 describe('Testes do Ecrã ReleaseForms', () => {

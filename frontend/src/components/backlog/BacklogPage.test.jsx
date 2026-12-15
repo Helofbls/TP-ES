@@ -29,6 +29,12 @@ const mockApi = () => {
     if (url.endsWith('/teams/')) return jsonResponse(TEAMS);
     if (url.includes('/sprints/?team=1')) return jsonResponse([SPRINT]);
     if (url.includes('/user-stories/?team=1')) return jsonResponse([BACKLOG_STORY, SPRINT_STORY]);
+    if (url.endsWith('/teams/1/assigned-requests/')) {
+      return jsonResponse([{ id: 5, title: 'Dark mode', status: 'approved' }, { id: 6, title: 'Old idea', status: 'new' }]);
+    }
+    if (url.endsWith('/user-stories/') && method === 'POST') {
+      return jsonResponse({ id: 30, code: 'US-30', feature_request_title: 'Dark mode', status: 'todo', ...JSON.parse(options.body) }, 201);
+    }
     if (url.endsWith('/sprints/') && method === 'POST') {
       return jsonResponse({ ...SPRINT, ...JSON.parse(options.body), id: 8, status: 'planned' }, 201);
     }
@@ -106,5 +112,33 @@ describe('Backlog & sprints (P9)', () => {
     expect(screen.getByDisplayValue('Sprint 2')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create sprint' }));
     await waitFor(() => expect(screen.getByText('Planned')).toBeInTheDocument());
+  });
+
+  test('Cenário 6: o Scrum Master cria uma story nova diretamente na sprint', async () => {
+    asUser({ id: 2, role: 'scrum_master', is_admin: false });
+    renderSprintBoard();
+    await screen.findByText('Active');
+    fireEvent.click(screen.getByRole('button', { name: /New story/i }));
+    // Só aparecem pedidos aprovados da equipa
+    expect(await screen.findByRole('option', { name: 'Dark mode' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Old idea' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/export the report/i), { target: { value: 'to pick a theme' } });
+    fireEvent.change(screen.getByLabelText('Points'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Add to'), { target: { value: 'sprint' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create story' }));
+
+    await waitFor(() =>
+      expect(within(screen.getByLabelText('To do')).getByText('I want to pick a theme')).toBeInTheDocument()
+    );
+    const body = JSON.parse(global.fetch.mock.calls.find(([url, o]) => url.endsWith('/user-stories/') && o?.method === 'POST')[1].body);
+    expect(body).toEqual({ feature_request: 5, role: 'user', goal: 'to pick a theme', story_points: 3, sprint: 7 });
+  });
+
+  test('Cenário 7: o developer não vê o botão de nova story', async () => {
+    asUser({ id: 3, role: 'developer', is_admin: false });
+    renderSprintBoard();
+    await screen.findByText('Active');
+    expect(screen.queryByRole('button', { name: /New story/i })).not.toBeInTheDocument();
   });
 });
