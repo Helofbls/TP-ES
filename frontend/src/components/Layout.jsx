@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Search, Bell, MessageSquare, Layers, Users, Shield, SquareCheckBig,
-  LayoutGrid, FileText, AlignLeft, TrendingUp, ChartNoAxesGantt, LogOut, Plus
+  Bell, MessageSquare, Layers, Users, Shield, SquareCheckBig,
+  LayoutGrid, FileText, AlignLeft, TrendingUp, ChartNoAxesGantt, LogOut
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Input } from "components/ui/input";
 import { Button } from "components/ui/button";
 import { Avatar, AvatarFallback } from "components/ui/avatar";
 
@@ -31,7 +30,7 @@ const NAV_ITEMS = [
   { label: 'Administration', icon: Shield, page: 'admin', adminOnly: true },
 ];
 
-export default function Layout({ children, activePage = 'requests', onNavigate = () => {}, onNewRequest = () => {} }) {
+export default function Layout({ children, activePage = 'requests', onNavigate = () => {} }) {
   const { user, token, logout } = useAuth();
   const [unread, setUnread] = useState(0);
 
@@ -151,24 +150,8 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
       {/* ================= ÁREA DIREITA (Topbar + Conteúdo) ================= */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* TOPBAR */}
-        <header className="h-[68px] shrink-0 bg-white border-b border-[#e9e9e4] flex items-center justify-between gap-4 px-8">
-          <div className="w-full max-w-[440px] relative">
-            <Search className="absolute left-3 top-3.5 h-4 w-4 text-slate-500" />
-            <Input
-              type="search"
-              placeholder="Search requests, stories, releases..."
-              className="h-11 w-full rounded-lg pl-9 text-sm bg-[#f3f3ef] border-[#e2e2dc] focus-visible:ring-[#2b4fd6]"
-            />
-          </div>
-
+        <header className="h-[68px] shrink-0 bg-white border-b border-[#e9e9e4] flex items-center justify-end gap-4 px-8">
           <div className="flex items-center gap-3">
-            <Button
-              onClick={onNewRequest}
-              className="h-11 rounded-lg bg-[#2b4fd6] px-5 text-sm font-semibold text-white hover:bg-[#2341b8]"
-            >
-              <Plus size={16} className="mr-2" /> New request
-            </Button>
-
             <Button
               variant="ghost"
               size="icon"
