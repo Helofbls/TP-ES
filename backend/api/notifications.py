@@ -27,6 +27,7 @@ from .models import (
     FeatureRequestComment,
     Notification,
     NotificationPreference,
+    TeamInvitation,
     TeamMessage,
 )
 
@@ -165,6 +166,18 @@ def notify_team_mention(sender, instance, created, **kwargs):
             _notify(user, 'mention', text, team=team)
     except Exception:
         logger.exception('Falha ao criar notificações de menção na equipa')
+
+
+@receiver(post_save, sender=TeamInvitation)
+def notify_team_invitation(sender, instance, created, **kwargs):
+    # P12: o convite para entrar numa equipa também aparece nas notificações
+    if not created:
+        return
+    try:
+        inviter = instance.invited_by.full_name if instance.invited_by else 'Someone'
+        _notify(instance.invited_user, 'invite', f'{inviter} invited you to join {instance.team.name}', team=instance.team)
+    except Exception:
+        logger.exception('Falha ao criar notificação de convite de equipa')
 
 
 # --------------------------------------------------------------------------

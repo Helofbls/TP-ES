@@ -16,12 +16,14 @@ const TABS = [
   { id: "mention", label: "Mentions", kind: "mention" },
   { id: "status", label: "Status changes", kind: "status" },
   { id: "comment", label: "Comments", kind: "comment" },
+  { id: "invite", label: "Invitations", kind: "invite" },
 ];
 
 const KIND_LABELS = {
   mention: "Mention",
   status: "Status",
   comment: "Comment",
+  invite: "Invitation",
 };
 
 const PREFERENCES = [
@@ -61,6 +63,7 @@ export default function NotificationsPage({
   const [error, setError] = useState("");
   const [tab, setTab] = useState("all");
 
+  const [invitations, setInvitations] = useState({}); // convites pendentes, por id da equipa
   const [prefs, setPrefs] = useState(null);
   const [prefsError, setPrefsError] = useState("");
 
@@ -75,6 +78,12 @@ export default function NotificationsPage({
       if (!listRes.ok) throw new Error();
       setItems(await listRes.json());
       if (prefsRes.ok) setPrefs(await prefsRes.json());
+      // Convites de equipa ainda por responder (se falhar, a lista mostra-se na mesma)
+      const pending = await fetch(`${API_URL}team-invitations/`, { headers: authHeaders })
+        .then((res) => (res && res.ok ? res.json() : []))
+        .catch(() => []);
+      const list = Array.isArray(pending) ? pending : pending.results || [];
+      setInvitations(Object.fromEntries(list.map((inv) => [inv.team, inv])));
     } catch {
       setError("Could not load your notifications.");
     } finally {
@@ -130,6 +139,28 @@ export default function NotificationsPage({
     } catch {
       setItems(before);
       setError("Could not mark all notifications as read.");
+    }
+  };
+
+  // ---------- Responder a um convite de equipa ----------
+  const respondInvitation = async (notification, answer) => {
+    const invitation = invitations[notification.team];
+    if (!invitation) return;
+    try {
+      const res = await fetch(`${API_URL}team-invitations/${invitation.id}/${answer}/`, {
+        method: "POST",
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error();
+      setInvitations((prev) => {
+        const next = { ...prev };
+        delete next[notification.team];
+        return next;
+      });
+      markRead(notification);
+      if (answer === "accept") onOpenTeam(notification.team);
+    } catch {
+      setError("Could not answer the invitation. Try again.");
     }
   };
 
@@ -267,6 +298,16 @@ export default function NotificationsPage({
                   >
                     {n.text}
                   </button>
+                  {n.kind === "invite" && invitations[n.team] && (
+                    <div className="mt-2 flex gap-2">
+                      <Button type="button" size="sm" onClick={() => respondInvitation(n, "accept")}>
+                        Accept
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => respondInvitation(n, "decline")}>
+                        Decline
+                      </Button>
+                    </div>
+                  )}
                   <div className="mt-1 flex items-center gap-3 text-xs text-slate-500">
                     <span>{timeAgo(n.created_at)}</span>
                     {n.feature_request && (

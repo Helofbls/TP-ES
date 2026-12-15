@@ -38,6 +38,12 @@ const parseApiErrors = (data) => {
   return out;
 };
 
+// Só estes pedidos podem entrar numa release ou milestone (a mesma regra do backend)
+const ROADMAP_STATUSES = ['approved', 'planned', 'in_progress', 'completed'];
+
+// Erros que não têm campo próprio no formulário (ex.: pedidos já usados noutra release)
+const extraError = (errors) => errors.feature_ids || errors.features || errors.non_field_errors || errors.detail;
+
 const FieldError = ({ children }) =>
   children ? <p className="text-xs text-red-600 mt-1">{children}</p> : null;
 
@@ -118,7 +124,8 @@ export default function ReleaseForms({ onBack = () => {} }) {
         const res = await fetch(`${API_URL}requests/`, { headers: authHeaders });
         if (!res.ok) return;
         const data = await res.json();
-        setFeatures(Array.isArray(data) ? data : data.results || []);
+        const list = Array.isArray(data) ? data : data.results || [];
+        setFeatures(list.filter((f) => ROADMAP_STATUSES.includes(f.status)));
       } catch {
         setFeatures([]);
       }
@@ -167,11 +174,12 @@ export default function ReleaseForms({ onBack = () => {} }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setReleaseErrors(parseApiErrors(data));
+        const apiErrors = parseApiErrors(data);
+        setReleaseErrors(apiErrors);
         setReleaseBanner(
           res.status === 403
             ? 'Only Product Owners, Scrum Masters and admins can create releases.'
-            : 'Saving is blocked.'
+            : extraError(apiErrors) || 'Saving is blocked.'
         );
         return;
       }
@@ -201,11 +209,12 @@ export default function ReleaseForms({ onBack = () => {} }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMilestoneErrors(parseApiErrors(data));
+        const apiErrors = parseApiErrors(data);
+        setMilestoneErrors(apiErrors);
         setMilestoneBanner(
           res.status === 403
             ? 'Only Product Owners, Scrum Masters and admins can create milestones.'
-            : 'Saving is blocked.'
+            : extraError(apiErrors) || 'Saving is blocked.'
         );
         return;
       }

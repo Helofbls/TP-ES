@@ -388,6 +388,30 @@ class RoadmapOverviewTests(PlanningTestCase):
         self.assertEqual(r2['cumulative_remaining_points'], 16)  # acumula a release anterior
         self.assertEqual(r2['start_date'], r1['planned_date'])   # começa quando a anterior acaba
 
+    def test_stories_in_sprints_drive_progress_and_projection(self):
+        team = Team.objects.create(name='Team A')
+        feature = self.feature('Planned', status='approved', assigned_team=team)
+        sprint = Sprint.objects.create(
+            team=team, name='Sprint 1', start_date=self.today, end_date=self.today + timedelta(days=13)
+        )
+        UserStory.objects.create(feature_request=feature, role='user', goal='a', status='done', sprint=sprint)
+        UserStory.objects.create(feature_request=feature, role='user', goal='b', status='in_progress', sprint=sprint)
+        release = Release.objects.create(
+            name='R', version='1', start_date=self.today, target_date=self.today + timedelta(days=5)
+        )
+        release.features.set([feature])
+
+        data = client_for(self.po).get('/api/roadmap/').json()['releases'][0]
+        self.assertEqual((data['stories_done'], data['stories_total']), (1, 2))
+        self.assertEqual(data['sprint_end'], str(sprint.end_date))
+        self.assertEqual(data['remaining_points'], 0)  # já está numa sprint, não usa a estimativa
+
+        # Story fora de sprint: volta a contar pelos pontos
+        UserStory.objects.create(feature_request=feature, role='user', goal='c')
+        data = client_for(self.po).get('/api/roadmap/').json()['releases'][0]
+        self.assertEqual(data['remaining_points'], 3)
+        self.assertIsNone(data['sprint_end'])
+
     def test_release_without_features_has_zero_progress(self):
         Release.objects.create(
             name='Empty',
@@ -1489,3 +1513,13 @@ class RequestVersionTests(APITestCase):
     def test_saving_without_changes_creates_no_version(self):
         self.client.patch(f'/api/requests/{self.item.id}/', {'title': 'Old'})
         self.assertEqual(len(self.versions()), 1)
+
+
+class TeamInvitationNotificationTests(PlanningTestCase):
+    def test_invite_creates_notification(self):
+        team = Team.objects.create(name='Team A', created_by=self.sm)
+        TeamInvitation.objects.create(team=team, invited_user=self.dev, invited_by=self.sm)
+        notification = Notification.objects.get(recipient=self.dev)
+        self.assertEqual(notification.kind, 'invite')
+        self.assertEqual(notification.team, team)
+        self.assertEqual(notification.text, 'Sara Matos invited you to join Team A')

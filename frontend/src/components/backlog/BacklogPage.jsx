@@ -12,6 +12,10 @@ const API_STORIES_URL = `${API_BASE_URL}/user-stories/`;
 
 const TEAM_ROLES = ['developer', 'product_owner', 'scrum_master'];
 const MANAGER_ROLES = ['product_owner', 'scrum_master'];
+// Só pedidos já aceites podem ter user stories (a mesma regra do backend)
+const STORY_REQUEST_STATUSES = ['approved', 'planned', 'in_progress', 'completed'];
+const POINTS = [1, 2, 3, 5, 8, 13, 21];
+const EMPTY_STORY = { feature_request: '', role: 'user', goal: '', story_points: '', target: 'backlog' };
 
 const COLUMNS = [
   { value: 'todo', label: 'To do' },
@@ -90,6 +94,8 @@ export default function BacklogPage() {
   const [error, setError] = useState('');
   const [form, setForm] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [teamRequests, setTeamRequests] = useState([]); // pedidos atribuídos à equipa
+  const [storyForm, setStoryForm] = useState(null); // formulário de nova story
 
   const apiFetch = useCallback(
     async (url, options = {}) => {
@@ -133,6 +139,18 @@ export default function BacklogPage() {
       .catch((err) => setError(err.message));
   }, [teamId, apiFetch]);
 
+  // Criar stories: PO, SM ou admin (a mesma regra da página User Stories)
+  const canCreateStory = Boolean(user?.is_admin || MANAGER_ROLES.includes(user?.role));
+
+  // Pedidos da equipa, para escolher a que pedido pertence a story nova
+  useEffect(() => {
+    setStoryForm(null);
+    if (!teamId || !canCreateStory) return;
+    apiFetch(`${API_TEAMS_URL}${teamId}/assigned-requests/`)
+      .then((data) => setTeamRequests(toList(data).filter((item) => STORY_REQUEST_STATUSES.includes(item.status))))
+      .catch(() => setTeamRequests([]));
+  }, [teamId, canCreateStory, apiFetch]);
+
   const team = teams.find((item) => String(item.id) === teamId);
   const canPlan = Boolean(user?.is_admin || MANAGER_ROLES.includes(user?.role) || (team && team.owner === user?.id));
 
@@ -156,6 +174,28 @@ export default function BacklogPage() {
     const index = COLUMNS.findIndex((column) => column.value === story.status);
     const next = COLUMNS[index + step];
     if (next) patchStory(story, { status: next.value });
+  };
+
+  const handleCreateStory = async (event) => {
+    event.preventDefault();
+    setError('');
+    try {
+      const created = await apiFetch(API_STORIES_URL, {
+        method: 'POST',
+        body: JSON.stringify({
+          // Se os pedidos chegaram depois de abrir o formulário, usa o primeiro (o que o select mostra)
+          feature_request: Number(storyForm.feature_request || teamRequests[0]?.id),
+          role: storyForm.role,
+          goal: storyForm.goal,
+          story_points: storyForm.story_points === '' ? null : Number(storyForm.story_points),
+          sprint: storyForm.target === 'sprint' && sprint ? sprint.id : null,
+        }),
+      });
+      setStories((prev) => [...prev, created]);
+      setStoryForm(null);
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const handleCreateSprint = async (event) => {
@@ -269,6 +309,88 @@ export default function BacklogPage() {
                 <h2 className="font-semibold text-slate-900">Product backlog</h2>
                 <span className="text-xs text-slate-500">{backlog.length} stories · {pointsOf(backlog)} pts</span>
               </div>
+              {canCreateStory && !storyForm && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    setStoryForm({ ...EMPTY_STORY, feature_request: teamRequests[0] ? String(teamRequests[0].id) : '' })
+                  }
+                >
+                  <Plus size={14} /> New story
+                </Button>
+              )}
+              {storyForm && (
+                <form onSubmit={handleCreateStory} className="bg-white rounded-lg border border-slate-200 p-3 space-y-2">
+                  {teamRequests.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      This team has no approved requests yet. Assign one in the request detail (Assigned team).
+                    </p>
+                  ) : (
+                    <>
+                      <label className="block text-xs text-slate-600 space-y-1">
+                        <span>Request</span>
+                        <select
+                          aria-label="Request"
+                          value={storyForm.feature_request}
+                          onChange={(e) => setStoryForm({ ...storyForm, feature_request: e.target.value })}
+                          className="w-full h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
+                        >
+                          {teamRequests.map((item) => (
+                            <option key={item.id} value={item.id}>{item.title}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-xs text-slate-600 space-y-1">
+                        <span>As a</span>
+                        <Input value={storyForm.role} onChange={(e) => setStoryForm({ ...storyForm, role: e.target.value })} required />
+                      </label>
+                      <label className="block text-xs text-slate-600 space-y-1">
+                        <span>I want</span>
+                        <Input
+                          value={storyForm.goal}
+                          onChange={(e) => setStoryForm({ ...storyForm, goal: e.target.value })}
+                          placeholder="to export the report as PDF"
+                          required
+                        />
+                      </label>
+                      <div className="flex gap-2">
+                        <label className="flex-1 text-xs text-slate-600 space-y-1">
+                          <span>Points</span>
+                          <select
+                            aria-label="Points"
+                            value={storyForm.story_points}
+                            onChange={(e) => setStoryForm({ ...storyForm, story_points: e.target.value })}
+                            className="w-full h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
+                          >
+                            <option value="">—</option>
+                            {POINTS.map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex-1 text-xs text-slate-600 space-y-1">
+                          <span>Add to</span>
+                          <select
+                            aria-label="Add to"
+                            value={storyForm.target}
+                            onChange={(e) => setStoryForm({ ...storyForm, target: e.target.value })}
+                            className="w-full h-9 rounded-md border border-slate-200 bg-white px-2 text-sm"
+                          >
+                            <option value="backlog">Backlog</option>
+                            {sprint && sprint.status !== 'closed' && <option value="sprint">{sprint.name}</option>}
+                          </select>
+                        </label>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex gap-2">
+                    {teamRequests.length > 0 && <Button type="submit" size="sm">Create story</Button>}
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setStoryForm(null)}>Cancel</Button>
+                  </div>
+                </form>
+              )}
               {backlog.length === 0 ? (
                 <p className="text-sm text-slate-500">
                   No stories waiting. Stories show up here when their request is assigned to this team (request detail → Assigned team) and has user stories.
