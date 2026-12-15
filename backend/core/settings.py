@@ -82,16 +82,42 @@ WSGI_APPLICATION = 'core.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('DB_NAME'),
-        'USER': os.environ.get('DB_USER'),
-        'PASSWORD': os.environ.get('DB_PASSWORD'),
-        'HOST': 'localhost',
-        'PORT': '5432',
-    }
-}
+def _database_config():
+    """Configuração da BD a partir do .env.
+
+    Se existir DATABASE_URL (formato dado por Neon, Supabase, Railway, Render...),
+    usa-a. Caso contrário usa DB_NAME/DB_USER/DB_PASSWORD/DB_HOST/DB_PORT.
+    Sem DB_HOST definido, liga ao Postgres local (docker-compose).
+    """
+    config = {'ENGINE': 'django.db.backends.postgresql'}
+    url = os.environ.get('DATABASE_URL')
+    if url:
+        from urllib.parse import urlparse, unquote, parse_qs
+        parsed = urlparse(url)
+        config.update({
+            'NAME': unquote(parsed.path.lstrip('/')),
+            'USER': unquote(parsed.username or ''),
+            'PASSWORD': unquote(parsed.password or ''),
+            'HOST': parsed.hostname or 'localhost',
+            'PORT': str(parsed.port or 5432),
+        })
+        sslmode = parse_qs(parsed.query).get('sslmode', [None])[0]
+    else:
+        config.update({
+            'NAME': os.environ.get('DB_NAME'),
+            'USER': os.environ.get('DB_USER'),
+            'PASSWORD': os.environ.get('DB_PASSWORD'),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+        })
+        sslmode = None
+    sslmode = sslmode or os.environ.get('DB_SSLMODE')
+    if sslmode:
+        config['OPTIONS'] = {'sslmode': sslmode}
+    return config
+
+
+DATABASES = {'default': _database_config()}
 
 
 # Password validation
