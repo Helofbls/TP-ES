@@ -179,20 +179,20 @@ export default function AnalyticsPage({ onBack }) {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       <button
         type="button"
         onClick={() => (onBack ? onBack() : (window.location.hash = 'dashboard'))}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
+        className="absolute -top-6 left-0 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
       >
         <ArrowLeft size={14} />
         <span>Back to Dashboard</span>
       </button>
-      <div className="flex items-start justify-between">
+      <div className="!mt-0 flex items-start justify-between">
         <div className="flex items-start gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Analytics: pie, lead time, cycle time</h1>
-            <p className="text-sm text-slate-500 mt-1">
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Analytics: pie, lead time, cycle time</h1>
+            <p className="text-sm text-slate-500">
               Scrum Master view
             </p>
           </div>

@@ -263,18 +263,18 @@ export default function ReleaseForms({ onBack = () => {} }) {
   const inputClass = (hasError) => (hasError ? 'border-red-400' : 'border-slate-200');
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="relative">
       <button
         type="button"
         onClick={onBack}
-        className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
+        className="absolute -top-6 left-0 inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
       >
         <ArrowLeft size={16} /> Back to roadmap
       </button>
 
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Plan releases &amp; milestones</h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Plan releases &amp; milestones</h1>
+        <p className="text-sm text-slate-500">
           Create a release with its features, or add a milestone that depends on epics or features.
         </p>
       </div>

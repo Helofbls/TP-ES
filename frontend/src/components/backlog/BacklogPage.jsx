@@ -240,8 +240,7 @@ export default function BacklogPage() {
   const capacityPct = sprint && sprint.capacity_points ? Math.round((committed / sprint.capacity_points) * 100) : 0;
   const overCapacity = sprint && committed > sprint.capacity_points;
 
-  return (
-    <div className="max-w-6xl mx-auto space-y-5">
+  const tabs = (
       <div className="border-b border-slate-200 flex gap-6">
         <button
           type="button"
@@ -266,25 +265,39 @@ export default function BacklogPage() {
           Sprint board
         </button>
       </div>
+  );
 
+  return (
+    <div className="relative space-y-5">
       {backlogTab === 'search' ? (
-        <BacklogSearchSection />
+        <BacklogSearchSection tabs={tabs} />
       ) : loading ? (
-        <div className="text-sm text-slate-500">A carregar backlog...</div>
+        <>
+          <div>
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Backlog & sprints</h1>
+            <p className="text-sm text-slate-500">Move user stories from the product backlog into a sprint and track them on the board.</p>
+          </div>
+          {tabs}
+          <div className="text-sm text-slate-500">A carregar backlog...</div>
+        </>
       ) : !teams.length ? (
-        <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
-          <p className="font-semibold text-slate-900">You are not in any team yet</p>
-          <p className="text-sm text-slate-500 mt-1">Create or join a team in Team workspace to plan sprints.</p>
-        </div>
+        <>
+          <div>
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Backlog & sprints</h1>
+            <p className="text-sm text-slate-500">Move user stories from the product backlog into a sprint and track them on the board.</p>
+          </div>
+          {tabs}
+          <div className="max-w-3xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center">
+            <p className="font-semibold text-slate-900">You are not in any team yet</p>
+            <p className="text-sm text-slate-500 mt-1">Create or join a team in Team workspace to plan sprints.</p>
+          </div>
+        </>
       ) : (
         <>
-          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">Backlog & sprints</h1>
+              <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Backlog & sprints</h1>
               <p className="text-sm text-slate-500">Move user stories from the product backlog into a sprint and track them on the board.</p>
-              <a href="#prioritization" className="text-sm font-medium text-blue-700 hover:underline">
-                ← Back to prioritization
-              </a>
             </div>
             <label className="text-sm text-slate-600">
               Team{' '}
@@ -300,6 +313,8 @@ export default function BacklogPage() {
               </select>
             </label>
           </div>
+
+          {tabs}
 
           {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
 

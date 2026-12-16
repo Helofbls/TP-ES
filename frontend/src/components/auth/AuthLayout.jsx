@@ -6,7 +6,7 @@ import { Progress } from '../ui/progress';
 
 const AuthLayout = ({ children }) => {
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F8F9FA]">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F8F9FA] font-plex">
       {/* Painel Esquerdo Azul-Escuro */}
       <div className="lg:w-1/2 bg-[#0F2670] text-white p-8 lg:p-14 flex flex-col justify-between">
         {/* Logótipo Roadly[cite: 2] */}

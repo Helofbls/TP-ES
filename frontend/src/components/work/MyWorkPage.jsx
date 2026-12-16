@@ -102,14 +102,14 @@ export default function MyWorkPage() {
       : rawList;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">My Work</h1>
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">My Work</h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500">
             Opens on &ldquo;Assigned to me&rdquo; by default.
           </p>
         </div>

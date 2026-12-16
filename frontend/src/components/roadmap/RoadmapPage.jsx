@@ -1111,12 +1111,12 @@ export default function RoadmapPage({ onNavigate = () => {} }) {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       {/* Cabeçalho */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 sm:min-h-[76px]">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 sm:min-h-[76px]">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Product roadmap</h1>
-          <p className="text-sm text-slate-500 mt-1">Select a release or milestone to see its details.</p>
+          <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Product roadmap</h1>
+          <p className="text-sm text-slate-500">Select a release or milestone to see its details.</p>
         </div>
         {canPlan && (
           <div className="flex gap-2">

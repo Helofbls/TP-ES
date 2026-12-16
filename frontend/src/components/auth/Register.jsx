@@ -50,8 +50,8 @@ const Register = ({ onSwitchToLogin }) => {
   return (
     <AuthLayout>
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-slate-900">Create account</h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <h2 className="text-[26px] font-semibold leading-8 text-[#17181c]">Create account</h2>
+        <p className="text-sm text-slate-500">
           Create your Roadly account to get started.
         </p>
       </div>

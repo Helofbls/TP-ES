@@ -167,9 +167,9 @@ export default function CodeTraceabilityView({ initialStoryId = null, onBack, on
     : [];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       {/* Voltar às User Stories */}
-      <div>
+      <div className="absolute -top-6 left-0 flex">
         <button
           type="button"
           onClick={onBack}
@@ -181,14 +181,14 @@ export default function CodeTraceabilityView({ initialStoryId = null, onBack, on
       </div>
 
       {/* Cabeçalho UC-DEV-04 + Seletor à direita */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+      <div className="!mt-0 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold text-slate-900">
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">
               {storyDetail ? `${storyDetail.code} · ${storyDetail.goal}` : 'Code traceability'}
             </h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">Story detail · tab &ldquo;Development&rdquo;.</p>
+          <p className="text-sm text-slate-500">Story detail · tab &ldquo;Development&rdquo;.</p>
         </div>
 
         {storyOptions.length > 0 && (

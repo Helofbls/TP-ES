@@ -45,8 +45,8 @@ const ForgotPassword = ({ onBackToLogin }) => {
   return (
     <AuthLayout>
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-slate-900">Recover password</h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <h2 className="text-[26px] font-semibold leading-8 text-[#17181c]">Recover password</h2>
+        <p className="text-sm text-slate-500">
           Enter the email of your account and we will send you a link to choose a new password.
         </p>
       </div>

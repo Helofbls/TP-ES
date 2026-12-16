@@ -38,7 +38,7 @@ const STATUS_BADGE = {
   completed: 'bg-teal-100 text-teal-800',
 };
 
-export default function BacklogSearchSection() {
+export default function BacklogSearchSection({ tabs = null }) {
   const { token } = useAuth();
 
   const [query, setQuery] = useState('');
@@ -190,8 +190,8 @@ export default function BacklogSearchSection() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Backlog search & filters</h1>
-          <p className="text-sm text-slate-500 mt-1">Combine filters, keep the ones you reuse.</p>
+          <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Backlog search & filters</h1>
+          <p className="text-sm text-slate-500">Combine filters, keep the ones you reuse.</p>
         </div>
 
         <Button
@@ -202,6 +202,8 @@ export default function BacklogSearchSection() {
           <BookmarkPlus size={16} /> Save search
         </Button>
       </div>
+
+      {tabs}
 
       {showSaveForm && (
         <form

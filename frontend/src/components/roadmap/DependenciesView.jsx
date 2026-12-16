@@ -262,12 +262,12 @@ export default function DependenciesView({ viewSwitcher }) {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       {/* Cabeçalho (igual ao da Timeline, para o seletor de vista não mudar de sítio) */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 sm:min-h-[76px]">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 sm:min-h-[76px]">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Dependencies</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Dependencies</h1>
+          <p className="text-sm text-slate-500">
             Developer view: pick something that is not blocked.
           </p>
         </div>

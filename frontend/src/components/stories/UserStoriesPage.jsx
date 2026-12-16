@@ -552,10 +552,10 @@ export default function UserStoriesPage({ initialRequestId = null, initialStoryI
   );
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">User stories</h1>
-        <p className="text-sm text-slate-500 mt-1">Generated from a feature request, then refined by the team.</p>
+        <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">User stories</h1>
+        <p className="text-sm text-slate-500">Generated from a feature request, then refined by the team.</p>
         <button
           type="button"
           onClick={() => setShowTraceability(true)}

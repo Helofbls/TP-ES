@@ -529,7 +529,7 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit, onOpen
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto bg-white rounded-xl border border-slate-200 p-12 text-center text-sm text-slate-500">
+      <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-sm text-slate-500">
         A carregar pedido...
       </div>
     );
@@ -537,7 +537,7 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit, onOpen
 
   if (error || !requestData) {
     return (
-      <div className="max-w-5xl mx-auto space-y-4">
+      <div className="space-y-4">
         <button
           type="button"
           onClick={onBack}
@@ -558,19 +558,19 @@ export default function FeatureRequestDetail({ requestId, onBack, onEdit, onOpen
     .filter(Boolean);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="space-y-6">
       {/* CABEÇALHO */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+      <div className="relative flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div className="space-y-2.5">
           <button
             type="button"
             onClick={onBack}
-            className="text-sm text-slate-500 hover:text-slate-700 flex items-center gap-1"
+            className="absolute -top-6 left-0 text-sm text-slate-500 hover:text-slate-700 flex items-center gap-1"
           >
             ← Feature requests
           </button>
 
-          <h1 className="text-2xl font-bold text-slate-900">{requestData.title}</h1>
+          <h1 className="!mt-0 text-[26px] font-semibold leading-8 text-[#17181c]">{requestData.title}</h1>
 
           <div className="flex flex-wrap items-center gap-2">
             <Badge
