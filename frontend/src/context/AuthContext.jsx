@@ -70,24 +70,29 @@ export const AuthProvider = ({ children }) => {
     return data.user;
   };
 
-  const register = async (fullName, email, role, password) => {
-    const response = await fetch(`${API_BASE_URL}/auth/register/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ full_name: fullName, email, role, password }),
-    });
+  const register = async (fullName, email, password, confirmPassword) => {
+  const response = await fetch(`${API_BASE_URL}/auth/register/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: fullName,
+      email,
+      password,
+      confirm_password: confirmPassword,
+    }),
+  });
 
-    const data = await response.json();
-    if (!response.ok) {
-      const firstErrorKey = Object.keys(data)[0];
-      const errorMessage = Array.isArray(data[firstErrorKey])
-        ? data[firstErrorKey][0]
-        : 'Erro ao criar conta.';
-      throw new Error(errorMessage);
-    }
+  const data = await response.json();
+  if (!response.ok) {
+    const firstErrorKey = Object.keys(data)[0];
+    const errorMessage = Array.isArray(data[firstErrorKey])
+      ? data[firstErrorKey][0]
+      : 'Erro ao criar conta.';
+    throw new Error(errorMessage);
+  }
 
-    return data;
-  };
+  return data;
+};
 
   //P3
 

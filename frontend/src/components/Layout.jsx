@@ -162,12 +162,6 @@ export default function Layout({ children, activePage = 'requests', onNavigate =
           </div>
 
           <div className="flex items-center gap-3">
-            <Button
-              onClick={onNewRequest}
-              className="h-11 rounded-lg bg-[#2b4fd6] px-5 text-sm font-semibold text-white hover:bg-[#2341b8]"
-            >
-              <Plus size={16} className="mr-2" /> New request
-            </Button>
 
             <Button
               variant="ghost"
