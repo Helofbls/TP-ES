@@ -4,27 +4,13 @@ import AuthLayout from './AuthLayout';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../ui/select';
-
-const ROLE_DESCRIPTIONS = {
-  customer: 'Submit feature requests, vote and follow their progress.',
-  developer: 'Implement approved features, estimate effort and update progress.',
-  product_owner: 'Prioritise feature requests, manage the backlog and plan releases.',
-  scrum_master: 'Facilitate sprints, manage team workspaces and remove blockers.',
-};
 
 const Register = ({ onSwitchToLogin }) => {
   const { register, login } = useAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState('customer');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -38,14 +24,21 @@ const Register = ({ onSwitchToLogin }) => {
   };
 
   const strength = getPasswordStrength(password);
+  const passwordsMismatch = confirmPassword !== '' && password !== confirmPassword;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      await register(fullName, email, role, password);
+      await register(fullName, email, password, confirmPassword);
       await login(email, password, false);
     } catch (err) {
       setError(err.message);
@@ -59,7 +52,7 @@ const Register = ({ onSwitchToLogin }) => {
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-slate-900">Create account</h2>
         <p className="text-sm text-slate-500 mt-1">
-          Pick the role that matches how you will use Roadly.
+          Create your Roadly account to get started.
         </p>
       </div>
 
@@ -97,24 +90,6 @@ const Register = ({ onSwitchToLogin }) => {
         </div>
 
         <div className="space-y-1.5">
-          <Label>Role</Label>
-          <Select value={role} onValueChange={setRole}>
-            <SelectTrigger className="bg-white">
-              <SelectValue placeholder="Select a role" />
-            </SelectTrigger>
-            <SelectContent className="bg-white border border-slate-200 shadow-lg z-50">
-              <SelectItem value="customer">Customer</SelectItem>
-              <SelectItem value="developer">Developer</SelectItem>
-              <SelectItem value="product_owner">Product Owner</SelectItem>
-              <SelectItem value="scrum_master">Scrum Master</SelectItem>
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-slate-500 pt-0.5">
-            {ROLE_DESCRIPTIONS[role]}
-          </p>
-        </div>
-
-        <div className="space-y-1.5">
           <Label htmlFor="register-password">Password</Label>
           <Input
             id="register-password"
@@ -143,6 +118,22 @@ const Register = ({ onSwitchToLogin }) => {
             ))}
           </div>
           <p className="text-xs text-slate-500">Use at least 8 characters.</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="register-confirm-password">Confirm password</Label>
+          <Input
+            id="register-confirm-password"
+            type="password"
+            required
+            placeholder="Repeat your password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className="bg-white"
+          />
+          {passwordsMismatch && (
+            <p className="text-xs text-destructive">Passwords do not match.</p>
+          )}
         </div>
 
         <Button

@@ -70,7 +70,10 @@ describe('Testes de Autenticação (Login e Registo)', () => {
     fireEvent.change(screen.getByLabelText(/Email/i), {
       target: { value: 'rui@company.com' },
     });
-    fireEvent.change(screen.getByLabelText(/Password/i), {
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'PasswordForte123!' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm password'), {
       target: { value: 'PasswordForte123!' },
     });
 
@@ -80,10 +83,33 @@ describe('Testes de Autenticação (Login e Registo)', () => {
       expect(mockRegister).toHaveBeenCalledWith(
         'Rui Pereira',
         'rui@company.com',
-        'customer',
+        'PasswordForte123!',
         'PasswordForte123!'
       );
       expect(mockLogin).toHaveBeenCalledWith('rui@company.com', 'PasswordForte123!', false);
     });
+  });
+
+  test('Cenário 4: Ecrã de Registo não envia quando as passwords não coincidem', async () => {
+    render(<Register onSwitchToLogin={jest.fn()} />);
+
+    fireEvent.change(screen.getByLabelText(/Full name/i), {
+      target: { value: 'Rui Pereira' },
+    });
+    fireEvent.change(screen.getByLabelText(/Email/i), {
+      target: { value: 'rui@company.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'PasswordForte123!' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm password'), {
+      target: { value: 'OutraPassword123!' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Create account/i }));
+
+    expect(await screen.findAllByText('Passwords do not match.')).not.toHaveLength(0);
+    expect(mockRegister).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 });

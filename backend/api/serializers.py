@@ -27,10 +27,11 @@ from django.utils.http import urlsafe_base64_decode
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
+    confirm_password = serializers.CharField(write_only=True)
 
     class Meta:
         model = CustomUser
-        fields = ['id', 'full_name', 'email', 'role', 'password']
+        fields = ['id', 'full_name', 'email', 'password', 'confirm_password']
 
     def validate_full_name(self, value):
         cleaned = value.strip()
@@ -44,11 +45,18 @@ class RegisterSerializer(serializers.ModelSerializer):
         validate_password(value)
         return value
 
+    def validate(self, attrs):
+        if attrs['password'] != attrs['confirm_password']:
+            raise serializers.ValidationError(
+                {'confirm_password': 'As palavras-passe não coincidem.'}
+            )
+        return attrs
+
     def create(self, validated_data):
         return CustomUser.objects.create_user(
             email=validated_data['email'],
             full_name=validated_data['full_name'],
-            role=validated_data.get('role', 'customer'),
+            role='customer',
             password=validated_data['password']
         )
 

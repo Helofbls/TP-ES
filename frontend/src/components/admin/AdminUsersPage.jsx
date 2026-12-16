@@ -254,6 +254,7 @@ export default function AdminUsersPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="bg-white border border-slate-200 shadow-lg z-50">
+                  <SelectItem value="administrator">Administrator</SelectItem>
                   <SelectItem value="customer">Customer</SelectItem>
                   <SelectItem value="developer">Developer</SelectItem>
                   <SelectItem value="product_owner">Product Owner</SelectItem>

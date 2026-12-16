@@ -475,29 +475,43 @@ class AuthAndFeatureRequestTests(APITestCase):
         data = {
             "full_name": "Diogo Ferreira",
             "email": "diogo@roadly.com",
-            "role": "developer",
-            "password": "PasswordSegura99!"
+            "password": "PasswordSegura99!",
+            "confirm_password": "PasswordSegura99!"
         }
         response = self.client.post(self.register_url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(CustomUser.objects.count(), 5)
+        created_user = CustomUser.objects.get(email="diogo@roadly.com")
+        self.assertEqual(created_user.role, "customer")
 
-    def test_2_bloquear_registo_como_administrator_ou_role_invalido(self):
-        data = {
-            "full_name": "Hacker",
-            "email": "hacker@roadly.com",
-            "role": "administrator",
-            "password": "PasswordSegura99!"
+    def test_2_bloquear_passwords_diferentes_ou_email_duplicado(self):
+        # Passwords diferentes
+        data_mismatch = {
+            "full_name": "Diogo Ferreira",
+            "email": "diogo@roadly.com",
+            "password": "PasswordSegura99!",
+            "confirm_password": "OutraPassword99!"
         }
-        response = self.client.post(self.register_url, data, format='json')
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        res_mismatch = self.client.post(self.register_url, data_mismatch, format='json')
+        self.assertEqual(res_mismatch.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Email já registado (cliente@roadly.com criado no setUp)
+        data_duplicate = {
+            "full_name": "Carla Matos",
+            "email": "cliente@roadly.com",
+            "password": "PasswordSegura99!",
+            "confirm_password": "PasswordSegura99!"
+        }
+        res_duplicate = self.client.post(self.register_url, data_duplicate, format='json')
+        self.assertEqual(res_duplicate.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('email', res_duplicate.data)
 
     def test_3_bloquear_password_fraca_e_nome_invalido(self):
         data = {
             "full_name": "123",
             "email": "teste@roadly.com",
-            "role": "customer",
-            "password": "12345678"
+            "password": "12345678",
+            "confirm_password": "12345678"
         }
         response = self.client.post(self.register_url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
