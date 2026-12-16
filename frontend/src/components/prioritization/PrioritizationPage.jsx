@@ -196,11 +196,11 @@ export default function PrioritizationPage({ onBack }) {
     : 'grid-cols-[28px_64px_1.6fr_60px_130px_84px]';
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="relative">
       <button
         type="button"
         onClick={() => (onBack ? onBack() : (window.location.hash = 'prioritization'))}
-        className="inline-flex items-center gap-1.5 mb-3 text-xs font-semibold text-slate-500 hover:text-slate-900"
+        className="absolute -top-6 left-0 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
       >
         <ArrowLeft size={14} />
         <span>Back to Prioritization</span>
@@ -208,8 +208,8 @@ export default function PrioritizationPage({ onBack }) {
       <div className="flex items-start justify-between mb-6">
         <div className="flex items-start gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Prioritization -  Drag, AI order and ROI view</h1>
-            <p className="text-sm text-slate-500 mt-1">
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Prioritization -  Drag, AI order and ROI view</h1>
+            <p className="text-sm text-slate-500">
               {canPlan
                 ? 'Drag a row or type a position. Estimates and ROI are one click away.'
                 : 'Only Product Owners and Scrum Masters can reorder. You can still see estimates and ROI.'}

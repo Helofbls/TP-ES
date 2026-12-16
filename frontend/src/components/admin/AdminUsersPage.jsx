@@ -181,15 +181,15 @@ export default function AdminUsersPage() {
   });
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="relative space-y-6">
       {/* Cabeçalho[cite: 3] */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900">Administration</h1>
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Administration</h1>
            
           </div>
-          <p className="text-sm text-slate-500 mt-1">Users, roles and access.</p>
+          <p className="text-sm text-slate-500">Users, roles and access.</p>
         </div>
 
         <Button

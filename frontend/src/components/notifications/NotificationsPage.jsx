@@ -197,11 +197,11 @@ export default function NotificationsPage({
       : "Changes are saved automatically.";
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="w-full">
       <div className="flex items-start justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Notifications</h1>
-          <p className="text-sm text-slate-500 mt-1" data-testid="unread-count">
+          <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Notifications</h1>
+          <p className="text-sm text-slate-500" data-testid="unread-count">
             {unread} unread
           </p>
           <a

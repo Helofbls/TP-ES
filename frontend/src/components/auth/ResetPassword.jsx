@@ -38,8 +38,8 @@ const ResetPassword = ({ uid, token, onDone }) => {
   return (
     <AuthLayout>
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-slate-900">Set a new password</h2>
-        <p className="text-sm text-slate-500 mt-1">Choose a password with at least 8 characters.</p>
+        <h2 className="text-[26px] font-semibold leading-8 text-[#17181c]">Set a new password</h2>
+        <p className="text-sm text-slate-500">Choose a password with at least 8 characters.</p>
       </div>
 
       {error && (

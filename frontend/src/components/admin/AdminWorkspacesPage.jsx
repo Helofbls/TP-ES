@@ -155,12 +155,12 @@ export default function AdminWorkspacesPage() {
   const confirmSpace = spaces.find((w) => w.id === confirmId);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <div className="relative space-y-5">
       {/* Cabeçalho */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Workspaces</h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Workspaces</h1>
+          <p className="text-sm text-slate-500">
             Separate spaces per team, with their own backlog and dashboards.
           </p>
         </div>

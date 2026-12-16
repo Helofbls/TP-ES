@@ -169,25 +169,25 @@ export default function ImpedimentsPage({ onOpenRequest = () => {} }) {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <div className="relative space-y-5">
       {/* Cabeçalho */}
       <a
         href="#notifications"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
+        className="absolute -top-6 left-0 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
       >
         <ArrowLeft size={14} />
         <span>Back to notifications</span>
       </a>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="!mt-0 flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900">Notifications - Impediments and channels</h1>
+            <h1 className="text-[26px] font-semibold leading-8 text-[#17181c]">Notifications - Impediments and channels</h1>
             <span data-testid="unread-chip" className="inline-flex h-6 items-center rounded-full bg-[#1b1b19] px-2.5 text-xs font-medium text-white">
               {unreadCount} unread
             </span>
           </div>
-          <p className="text-sm text-slate-500 mt-1">Critical events stand out from informational ones.</p>
+          <p className="text-sm text-slate-500">Critical events stand out from informational ones.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="bg-white" onClick={simulateBlocker} disabled={simulating}>

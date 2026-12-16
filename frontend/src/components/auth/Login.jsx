@@ -32,8 +32,8 @@ const Login = ({ onSwitchToRegister, onForgotPassword }) => {
   return (
     <AuthLayout>
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-slate-900">Sign in</h2>
-        <p className="text-sm text-slate-500 mt-1">
+        <h2 className="text-[26px] font-semibold leading-8 text-[#17181c]">Sign in</h2>
+        <p className="text-sm text-slate-500">
           Welcome back. Enter your details to continue.
         </p>
       </div>
